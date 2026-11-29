@@ -338,13 +338,29 @@ pub fn spectrum(bands: &[f64], w: usize, h: usize, accent: Rgb, style: usize) ->
 }
 
 // Always-visible search field under the tab bar: three rows in its own box, or one plain row on a short screen.
-pub fn search_bar(w: usize, title: &str, typing: bool, text: &str, placeholder: &str, accent: Rgb, boxed: bool) -> Vec<String> {
+// While typing, the cursor sits `caret` characters before the end, and `ghost` (a suggestion) shows dim after it.
+#[allow(clippy::too_many_arguments)]
+pub fn search_bar(w: usize, title: &str, typing: bool, text: &str, caret: usize, ghost: &str, placeholder: &str, accent: Rgb, boxed: bool) -> Vec<String> {
     let label = format!(" {title} ");
     // inside the box: a space on each side; on one line: the label and a space
     let field_w = w.saturating_sub(if boxed { 4 } else { width(&label) + 1 });
-    let field = if typing {
-        let body = format!("{text}█");
-        pad(tail(&body, field_w), field_w)
+    let field = if typing && field_w > 0 {
+        let at = text.char_indices().map(|(i, _)| i).chain([text.len()]).rev().nth(caret).unwrap_or(0);
+        let (before, after) = text.split_at(at);
+        let mut rest = after.chars();
+        let under = rest.next();
+        let cw = under.map_or(1, |c| width(&c.to_string()).max(1));
+        let (rest, room) = (rest.as_str(), field_w.saturating_sub(cw));
+        // as much as fits after the cursor, but never more than half the field once the text before it is long
+        let before = tail(before, room.saturating_sub(width(rest) + width(ghost)).max(room / 2).min(room));
+        let left = room - width(before);
+        let rest = take(rest, left);
+        let ghost = take(ghost, left - width(rest));
+        let cursor = under.map_or("█".to_string(), |c| format!("\x1b[7m{c}\x1b[27m"));
+        let used = width(before) + cw + width(rest) + width(ghost);
+        format!("{before}{cursor}{rest}\x1b[2m{ghost}\x1b[22m{}", spaces(field_w.saturating_sub(used)))
+    } else if typing {
+        String::new()
     } else {
         let shown = cut(if text.is_empty() { placeholder } else { text }, field_w);
         format!("\x1b[2m{shown}\x1b[22m{}", spaces(field_w.saturating_sub(width(&shown))))
@@ -401,7 +417,7 @@ mod tests {
     #[test]
     fn search_rows_are_exact() {
         for (typing, boxed) in [(false, false), (true, false), (false, true), (true, true)] {
-            let rows = search_bar(60, "/ Search", typing, "canción larga ".repeat(9).as_str(), "…", GREEN, boxed);
+            let rows = search_bar(60, "/ Search", typing, "canción larga ".repeat(9).as_str(), 3, "ghost", "…", GREEN, boxed);
             assert_eq!(rows.len(), if boxed { 3 } else { 1 });
             assert!(rows.iter().all(|r| width(&visible(r)) == 60), "typing {typing} boxed {boxed}");
         }

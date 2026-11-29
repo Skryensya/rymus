@@ -134,7 +134,7 @@ Almost always it is an old `yt-dlp`: YouTube changes every few weeks and yt-dlp 
 | `b` `B` | download, the Downloads window |
 | `D` | Discover |
 | **Views** | |
-| `/` | search (`⌥⌫` erases a word, `Ctrl U` everything) |
+| `/` | search (`← →` move the cursor, `⌥← ⌥→` by the word, `Home End` to the ends; `⌥⌫` erases a word, `Ctrl U` everything before the cursor). Fields that ask for a folder (downloads, export, import) suggest folders in gray as fish does: `Tab` or `→` takes it, `↑ ↓` show the others |
 | `f` · `:` | filter this list · any command by name |
 | `y` `Y` | lyrics, karaoke (`f` changes the letters) |
 | `v` | full player with the big cover |

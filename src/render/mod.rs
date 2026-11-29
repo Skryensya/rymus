@@ -209,7 +209,15 @@ impl App {
             (true, Some(_)) => (tr!("Name"), "", a),
             _ => (tr!("/ Search"), tr!("artists, albums, songs, or a link to a song or playlist"), a),
         };
-        let search = search_bar(w, label, self.typing, if self.typing { &self.buf } else { &self.query }, hint, field_color, !compact);
+        // a path field: the folder that completes it, in gray after the cursor (Tab takes it), and which of how many
+        let pick = self.paths.get(self.pick).filter(|_| self.typing);
+        let ghost: String = pick.filter(|_| self.caret == 0).map_or(String::new(), |p| p.chars().skip(self.buf.chars().count()).collect());
+        let label = match pick {
+            Some(_) if self.paths.len() > 1 => format!("{label} · Tab · ↑↓ {}/{}", self.pick + 1, self.paths.len()),
+            Some(_) => format!("{label} · Tab"),
+            None => label.to_string(),
+        };
+        let search = search_bar(w, &label, self.typing, if self.typing { &self.buf } else { &self.query }, self.caret, &ghost, hint, field_color, !compact);
         g.field_x1 = w;
         g.field_y1 = 1 + search.len();
 
@@ -248,6 +256,26 @@ impl App {
             let (rows, more) = self.scrolled(page, l);
             let (t, col) = title_for(&tr!("Credits · {title} — {by}{more} · s shares · any other key closes", title = title, by = what, more = more));
             frame(&t, col, &blank_to(rows), w, a)
+        } else if self.typing && self.naming.as_ref().is_some_and(Naming::is_path) {
+            // a path field: the folders that complete it, as fish lists them on Tab; the one in gray is marked
+            let typed = self.buf.rsplit_once('/').map_or("", |(p, _)| p);
+            let top = (self.pick + 1).saturating_sub(l);
+            let rows: Vec<String> = if self.paths.is_empty() {
+                vec![format!("  \x1b[2m{}\x1b[22m", cell(tr!("No folder here starts like that · Enter uses the path as typed"), iw - 2))]
+            } else {
+                self.paths
+                    .iter()
+                    .enumerate()
+                    .skip(top)
+                    .map(|(i, p)| {
+                        let name = p.trim_end_matches('/').rsplit('/').next().unwrap_or(p);
+                        if i == self.pick { format!(" {} ", selected(a, &cell(&format!(" {name}/"), iw - 3))) } else { format!("  {} ", cell(&format!(" {name}/"), iw - 3)) }
+                    })
+                    .collect()
+            };
+            // what went wrong with the last Enter (folder exists, not an export) comes first, in red
+            let (title, col) = if self.msg.is_empty() { title_for(&tr!("Folders in {dir}/ · Tab or → takes it · ↑ ↓ choose", dir = typed)) } else { (self.msg.clone(), RED) };
+            frame(&title, col, &blank_to(rows), w, a)
         } else if let Some(m) = &self.menu {
             g.menu_top = (m.sel + 1).saturating_sub(l);
             let rows = m

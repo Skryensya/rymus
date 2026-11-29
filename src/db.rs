@@ -224,6 +224,10 @@ impl Db {
             .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
             .unwrap_or_default()
     }
+    // How many rows a table of ours has (the name always comes from this code, never from outside).
+    pub fn count(&self, table: &str) -> i64 {
+        self.c.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0)).unwrap_or(0)
+    }
     pub fn liked_ids(&self) -> HashSet<String> {
         self.ids("likes")
     }

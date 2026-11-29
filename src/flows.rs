@@ -266,6 +266,51 @@ fn only_the_slash_key_searches_and_the_field_erases() {
 }
 
 #[test]
+fn the_cursor_moves_and_edits_in_the_middle() {
+    let mut ui = Ui::new();
+    ui.ch('/');
+    ui.text("daft one");
+    ui.key(KeyCode::Left);
+    ui.key(KeyCode::Left);
+    ui.key(KeyCode::Left);
+    ui.text("punk ");
+    assert_eq!(ui.app.buf, "daft punk one");
+    ui.press(KeyCode::Left, KeyModifiers::ALT); // to the start of "punk"
+    ui.key(KeyCode::Backspace);
+    assert_eq!(ui.app.buf, "daftpunk one");
+    ui.key(KeyCode::Delete);
+    assert_eq!(ui.app.buf, "daftunk one");
+    ui.key(KeyCode::Home);
+    ui.ch('x');
+    ui.key(KeyCode::End);
+    ui.ch('!');
+    assert_eq!(ui.app.buf, "xdaftunk one!");
+}
+
+#[test]
+fn a_path_field_suggests_folders_as_fish_does() {
+    let mut ui = Ui::new();
+    for d in ["Music", "music-old", "Movies", ".hidden"] {
+        std::fs::create_dir_all(ui.dir.join("p").join(d).join("inner")).unwrap();
+    }
+    std::fs::write(ui.dir.join("p").join("Mfile"), "").unwrap(); // a file is not suggested
+    let base = format!("{}/p/", ui.dir.display());
+    ui.app.start_naming(crate::app::Naming::Folder, format!("{base}m"));
+    assert_eq!(ui.app.paths, [format!("{base}Movies/"), format!("{base}Music/"), format!("{base}music-old/")]);
+    assert!(ui.shows("ovies/") && ui.shows("↑↓ 1/3"), "the first one in gray, and how many");
+    assert!(ui.shows("Folders in") && ui.shows(" music-old/"), "and all of them listed below");
+    ui.key(KeyCode::Down);
+    ui.key(KeyCode::Tab);
+    assert_eq!(ui.app.buf, format!("{base}Music/"));
+    assert_eq!(ui.app.paths, [format!("{base}Music/inner/")], "then what is inside");
+    ui.key(KeyCode::Right);
+    assert_eq!(ui.app.buf, format!("{base}Music/inner/"));
+    ui.press(KeyCode::Char('u'), KeyModifiers::CONTROL);
+    ui.text(&format!("{base}."));
+    assert_eq!(ui.app.paths, [format!("{base}.hidden/")], "hidden folders once a dot is typed");
+}
+
+#[test]
 fn the_keys_page_lists_the_keys_and_closes() {
     let mut ui = Ui::new();
     ui.ch('?');
@@ -2009,6 +2054,14 @@ fn your_data_exports_wipes_only_with_the_word_and_imports_back() {
     ui.app.buf = file.display().to_string();
     ui.key(KeyCode::Enter);
     assert!(file.join("likes.csv").is_file() && file.join("tracks.csv").is_file(), "exported as CSV: {}", ui.app.msg);
+    assert!(ui.shows("✓ Exported 1 likes"), "says where and what: {}", ui.screen().join("\n"));
+    // the same folder again: never overwritten, the field opens again to pick another name
+    to_data_row(&mut ui, "export");
+    ui.key(KeyCode::Enter);
+    ui.app.buf = file.display().to_string();
+    ui.key(KeyCode::Enter);
+    assert!(ui.app.typing && ui.app.buf == file.display().to_string() && ui.shows("already exists"), "{}", ui.screen().join("\n"));
+    ui.key(KeyCode::Esc);
 
     // wipe: the field is a red warning, and anything but the word deletes nothing
     to_data_row(&mut ui, "wipe");
@@ -2044,11 +2097,11 @@ fn your_data_exports_wipes_only_with_the_word_and_imports_back() {
     ui.key(KeyCode::Enter);
     ui.app.buf = ui.dir.join("not-there.db").display().to_string();
     ui.key(KeyCode::Enter);
-    assert!(ui.app.msg.contains("Not a rymus export"), "{}", ui.app.msg);
-    ui.key(KeyCode::Enter);
+    assert!(ui.app.msg.contains("Not a rymus export") && ui.app.typing && ui.shows("Not a rymus export"), "the field stays open to fix the path: {}", ui.screen().join("\n"));
     ui.app.buf = file.display().to_string();
     ui.key(KeyCode::Enter);
     assert_eq!(ui.app.likes.len(), 1, "{}", ui.app.msg);
+    assert!(ui.app.note.starts_with("✓ Imported, now 1 likes"), "{}", ui.app.note);
     assert!(ui.app.likes.contains("s1"), "the like from the file");
 }
 

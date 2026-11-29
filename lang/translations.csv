@@ -10,10 +10,7 @@ songs,canciones
 {a} Liked {title}: {b} {what}{left},{a} Te gusta {title}: {b} {what}{left}
 Removed the likes of {title},Se quitaron los me gusta de {title}
 No album,Sin álbum
-Exported to {to},Exportado a {to}
 Could not export: {e},No se pudo exportar: {e}
-Not a rymus export: {e},No es una exportación de rymus: {e}
-Imported {from},Importado desde {from}
 "Nothing was deleted: type ""{wipe_word}"" to delete all your data","No se borró nada: escribe ""{wipe_word}"" para borrar todos tus datos"
 All your data was deleted · rymus starts fresh,Se borraron todos tus datos · rymus empieza de cero
 Could not open the database: {e},No se pudo abrir la base de datos: {e}
@@ -753,3 +750,10 @@ the link's page did not say which song it is,la página del enlace no dice qué 
 {title} by {artist} is not on YouTube Music,{title} de {artist} no está en YouTube Music
 Finding the song…,Buscando la canción…
 Playing {title} · {artist},Reproduciendo {title} · {artist}
+"No folder here starts like that · Enter uses the path as typed","Ninguna carpeta aquí empieza así · Enter usa la ruta tal cual"
+"Folders in {dir}/ · Tab or → takes it · ↑ ↓ choose","Carpetas en {dir}/ · Tab o → la toma · ↑ ↓ eligen"
+"{likes} likes · {plays} plays · {lists} playlists","{likes} me gusta · {plays} escuchas · {lists} listas"
+"{to} already exists · type a new folder name","{to} ya existe · escribe otro nombre de carpeta"
+"✓ Exported {summary} · to {to}","✓ Exportado {summary} · en {to}"
+"Not a rymus export, nothing changed: {e}","No es una exportación de rymus, no cambió nada: {e}"
+"✓ Imported, now {summary} · from {from}","✓ Importado, ahora {summary} · desde {from}"

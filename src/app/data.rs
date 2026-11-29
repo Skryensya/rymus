@@ -26,11 +26,34 @@ impl App {
         }
     }
 
+    // What an export holds or an import brought: "12 likes · 345 plays · 3 playlists".
+    fn summary(&self) -> String {
+        let n = |t| self.db.count(t);
+        tr!("{likes} likes · {plays} plays · {lists} playlists", likes = n("likes"), plays = n("plays"), lists = n("playlists"))
+    }
+    // A done export or import stays in the title longer than a usual note: it says what was saved and where.
+    fn long_note(&mut self, text: String) {
+        self.set_note(text);
+        self.note_until = Some(Instant::now() + Duration::from_secs(8));
+    }
+
     pub(super) fn export_data(&mut self, to: &str) {
         let path = expand(to);
+        if path.exists() {
+            // never overwritten: the field opens again with what was typed, to pick another name
+            self.start_naming(Naming::Export, to.into());
+            self.msg = tr!("{to} already exists · type a new folder name", to = to);
+            return;
+        }
         match self.db.export_csv(&path) {
-            Ok(()) => self.set_note(tr!("Exported to {to}", to = to)),
-            Err(e) => self.msg = tr!("Could not export: {e}", e = e),
+            Ok(()) => {
+                let s = self.summary();
+                self.long_note(tr!("✓ Exported {summary} · to {to}", to = to, summary = s));
+            }
+            Err(e) => {
+                self.start_naming(Naming::Export, to.into());
+                self.msg = tr!("Could not export: {e}", e = e);
+            }
         }
     }
 
@@ -40,11 +63,14 @@ impl App {
         let staged = self.db_path.with_extension("importing");
         if let Err(e) = crate::db::Db::import_csv(&source, &staged) {
             let _ = std::fs::remove_file(&staged);
-            self.msg = tr!("Not a rymus export: {e}", e = e);
+            // the field opens again with what was typed, to fix the path; your data is untouched
+            self.start_naming(Naming::Import, from.into());
+            self.msg = tr!("Not a rymus export, nothing changed: {e}", e = e);
             return;
         }
         self.replace_db(Some(&staged));
-        self.set_note(tr!("Imported {from}", from = from));
+        let s = self.summary();
+        self.long_note(tr!("✓ Imported, now {summary} · from {from}", from = from, summary = s));
     }
 
     // Only the exact word wipes; anything else (or Esc) leaves everything as it was.

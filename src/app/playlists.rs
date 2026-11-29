@@ -36,10 +36,19 @@ impl App {
         items.push((tr!("+ New playlist…").into(), Action::NewPlaylist(tracks)));
         self.menu = Some(Menu { title: tr!("add to playlist · {title}", title = title), items, sel: 0 });
     }
-    pub(super) fn start_naming(&mut self, naming: Naming, current: String) {
+    pub(crate) fn start_naming(&mut self, naming: Naming, current: String) {
         self.start_typing();
         self.buf = current;
         self.naming = Some(naming);
+        self.suggest_paths();
+    }
+    // The folders that complete the typed path, when the field asks for one.
+    pub(super) fn suggest_paths(&mut self) {
+        self.pick = 0;
+        if self.naming.as_ref().is_some_and(Naming::is_path) {
+            self.msg.clear(); // typing again answers the error
+        }
+        self.paths = if self.naming.as_ref().is_some_and(Naming::is_path) { folders(&self.buf) } else { vec![] };
     }
     pub(super) fn finish_naming(&mut self, naming: Naming, name: String) {
         if name.is_empty() {

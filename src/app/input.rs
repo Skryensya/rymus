@@ -327,6 +327,8 @@ impl App {
     pub(super) fn start_typing(&mut self) {
         self.show_lists();
         self.buf.clear();
+        self.caret = 0;
+        self.paths.clear();
         self.history_at = None;
         self.naming = None;
         self.typing = true;
@@ -426,16 +428,7 @@ impl App {
                 KeyCode::Up | KeyCode::Down => return self.move_sel(self.sel as i64 + if code == KeyCode::Up { -1 } else { 1 }),
                 KeyCode::Tab | KeyCode::BackTab => {}
                 _ => {
-                    match code {
-                        KeyCode::Backspace if ctrl => erase_word(&mut self.buf),
-                        KeyCode::Char('w' | 'h') if ctrl => erase_word(&mut self.buf),
-                        KeyCode::Char('u') if ctrl => self.buf.clear(),
-                        KeyCode::Backspace => {
-                            self.buf.pop();
-                        }
-                        KeyCode::Char(c) if !ctrl && !c.is_control() => self.buf.push(c),
-                        _ => {}
-                    }
+                    edit_line(&mut self.buf, &mut self.caret, code, ctrl);
                     return self.filter_typed();
                 }
             }
@@ -457,6 +450,17 @@ impl App {
                 }
             }
             KeyCode::Esc => self.typing = false,
+            // a path: Tab, or → / End at the end, takes the folder in gray; ↑ ↓ show the other folders
+            KeyCode::Tab | KeyCode::Right | KeyCode::End if self.naming.as_ref().is_some_and(Naming::is_path) && (code == KeyCode::Tab || self.caret == 0) && !self.paths.is_empty() => {
+                self.buf = self.paths[self.pick.min(self.paths.len() - 1)].clone();
+                self.caret = 0;
+                self.suggest_paths();
+            }
+            KeyCode::Tab | KeyCode::BackTab if self.naming.as_ref().is_some_and(Naming::is_path) => {}
+            KeyCode::Up | KeyCode::Down if self.naming.as_ref().is_some_and(Naming::is_path) => {
+                let n = self.paths.len().max(1);
+                self.pick = (self.pick + if code == KeyCode::Up { n - 1 } else { 1 }) % n;
+            }
             KeyCode::Tab | KeyCode::BackTab => {
                 self.typing = false;
                 self.cycle_tab(if code == KeyCode::BackTab { -1 } else { 1 });
@@ -469,16 +473,14 @@ impl App {
                 let at = self.history_at.map_or(-1, |i| i as i64) + if code == KeyCode::Up { 1 } else { -1 };
                 self.history_at = usize::try_from(at.min(self.history.len() as i64 - 1)).ok();
                 self.buf = self.history_at.map_or_else(|| self.draft.clone(), |i| self.history[i].clone());
+                self.caret = 0;
             }
-            // by the word with ⌥/Ctrl ⌫ or Ctrl W; all of it with Ctrl U (what Ghostty sends for ⌘⌫)
-            KeyCode::Backspace if ctrl => erase_word(&mut self.buf),
-            KeyCode::Char('w' | 'h') if ctrl => erase_word(&mut self.buf),
-            KeyCode::Char('u') if ctrl => self.buf.clear(),
-            KeyCode::Backspace => {
-                self.buf.pop();
+            _ => {
+                let before = self.buf.clone();
+                if edit_line(&mut self.buf, &mut self.caret, code, ctrl) && self.buf != before {
+                    self.suggest_paths();
+                }
             }
-            KeyCode::Char(c) if !ctrl && !c.is_control() => self.buf.push(c),
-            _ => {}
         }
     }
 

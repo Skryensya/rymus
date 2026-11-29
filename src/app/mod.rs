@@ -156,6 +156,12 @@ pub enum Naming {
     Import, // the file to read your data back from
     Wipe,   // the word that confirms deleting everything
 }
+impl Naming {
+    // The field asks for a folder: it suggests folders as you type.
+    pub fn is_path(&self) -> bool {
+        matches!(self, Naming::Folder | Naming::Export | Naming::Import)
+    }
+}
 
 pub struct Menu {
     pub title: String,
@@ -343,6 +349,89 @@ fn essentials(found: Vec<Item>, artist: &str) -> Vec<Item> {
 }
 
 // Removes the last word, and what separates it from the cursor; punctuation separates, so a link goes piece by piece.
+// Where the cursor is in s, as a byte index, from `caret` characters before the end.
+fn caret_at(s: &str, caret: usize) -> usize {
+    s.char_indices().map(|(i, _)| i).chain([s.len()]).rev().nth(caret).unwrap_or(0)
+}
+// One editing key on a text field with a cursor: insert, erase and move. False when the key is not one of them.
+fn edit_line(s: &mut String, caret: &mut usize, code: KeyCode, ctrl: bool) -> bool {
+    *caret = (*caret).min(s.chars().count());
+    let at = caret_at(s, *caret);
+    let (head, rest) = (s[..at].to_string(), s[at..].to_string());
+    let mut new_head = head.clone();
+    match code {
+        // by the word with ⌥/Ctrl ⌫ or Ctrl W; all before the cursor with Ctrl U (what Ghostty sends for ⌘⌫)
+        KeyCode::Backspace if ctrl => erase_word(&mut new_head),
+        KeyCode::Char('w' | 'h') if ctrl => erase_word(&mut new_head),
+        KeyCode::Char('u') if ctrl => new_head.clear(),
+        KeyCode::Backspace => {
+            new_head.pop();
+        }
+        KeyCode::Delete => {
+            if *caret > 0 {
+                *caret -= 1;
+                let mut r = rest.chars();
+                r.next();
+                *s = format!("{head}{}", r.as_str());
+            }
+            return true;
+        }
+        KeyCode::Char(c) if !ctrl && !c.is_control() => new_head.push(c),
+        // moving: ← → by the character, with ⌥/Ctrl (or ⌥B ⌥F) by the word; Home End, Ctrl A Ctrl E to the ends
+        KeyCode::Left | KeyCode::Char('b') if ctrl => {
+            let mut h = head.clone();
+            erase_word(&mut h);
+            *caret += head.chars().count() - h.chars().count();
+            return true;
+        }
+        KeyCode::Right | KeyCode::Char('f') if ctrl => {
+            let skip = rest.chars().take_while(|c| !c.is_alphanumeric()).count();
+            *caret -= skip + rest.chars().skip(skip).take_while(|c| c.is_alphanumeric()).count();
+            return true;
+        }
+        KeyCode::Left => {
+            *caret = (*caret + 1).min(s.chars().count());
+            return true;
+        }
+        KeyCode::Right => {
+            *caret = caret.saturating_sub(1);
+            return true;
+        }
+        KeyCode::Home => {
+            *caret = s.chars().count();
+            return true;
+        }
+        KeyCode::Char('a') if ctrl => {
+            *caret = s.chars().count();
+            return true;
+        }
+        KeyCode::End | KeyCode::Char('e') if ctrl || code == KeyCode::End => {
+            *caret = 0;
+            return true;
+        }
+        _ => return false,
+    }
+    *s = new_head + &rest;
+    true
+}
+// The folders whose names start the last part of a typed path, as the whole completed text ("~/Mu" → "~/Music/").
+// Hidden ones only when that part starts with a dot; case does not matter, as in fish.
+fn folders(typed: &str) -> Vec<String> {
+    let (parent, part) = typed.rsplit_once('/').map_or(("", typed), |(p, n)| (&typed[..p.len() + 1], n));
+    let dir = if parent.is_empty() { PathBuf::from(".") } else { crate::platform::expand(parent) };
+    let low = part.to_lowercase();
+    let mut found: Vec<String> = std::fs::read_dir(&dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().is_dir()) // follows links to folders
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| n.to_lowercase().starts_with(&low) && (part.starts_with('.') || !n.starts_with('.')))
+        .collect();
+    found.sort_by_key(|n| n.to_lowercase());
+    found.into_iter().map(|n| format!("{parent}{n}/")).collect()
+}
+
 fn erase_word(s: &mut String) {
     let words = s.trim_end_matches(|c: char| !c.is_alphanumeric());
     let keep = words.trim_end_matches(char::is_alphanumeric).len();
@@ -373,6 +462,9 @@ pub struct App {
     pub prev_tab: Tab, // the tab under the search results
     pub typing: bool,  // the search (or name) field has the keys
     pub buf: String,   // what is typed in it
+    pub caret: usize,  // the cursor in it, in characters from the end (0: at the end)
+    pub paths: Vec<String>, // folders that complete a typed path, as the whole new text
+    pub pick: usize,   // the one shown in gray after the cursor
     history_at: Option<usize>,
     history: Vec<String>,
     draft: String,
@@ -525,7 +617,7 @@ impl App {
         let karaoke_style = db.get_setting("karaoke_style").and_then(|v| crate::bigtext::STYLES.iter().find(|s| s.1 == v)).map_or(crate::bigtext::Style::Dots, |s| s.0);
         App {
             db, db_path, yt: Yt::new(), tx, mpv, feed, quit: false, clear_screen: false,
-            tab: Tab::Home, prev_tab: Tab::Home, typing: false, buf: String::new(), history_at: None, history: vec![], draft: String::new(),
+            tab: Tab::Home, prev_tab: Tab::Home, typing: false, buf: String::new(), caret: 0, paths: vec![], pick: 0, history_at: None, history: vec![], draft: String::new(),
             msg: String::new(), note: String::new(), note_until: None, busy: String::new(), help: false, eq: EqView::default(), viewer: Viewer::default(), detach: false, restart: false, panel_scroll: 0, credits: None, news: None, full: false, menu: None,
             lyrics: false, lyric_scroll: 0, karaoke: false, lyric_scrolled: None, lyric_line: None, lyric_dots: None, karaoke_style,
             items: vec![], title: String::new(), numbered: false, back: vec![], head: None, query: String::new(), list_id: 0, next_id: 1,
