@@ -320,7 +320,7 @@ Filter this list · Enter keeps · Esc clears,Filtrar esta lista · Enter la dej
 "type a title, artist or album","escribe un título, artista o álbum"
 Name,Nombre
 / Search,/ Buscar
-"artists, albums, songs, or a Spotify / YouTube playlist link","artistas, álbumes, canciones, o un enlace de playlist de Spotify / YouTube"
+"artists, albums, songs, or a link to a song or playlist","artistas, álbumes, canciones, o el enlace de una canción o playlist"
  · ↑↓ for more, · ↑↓ para más
 Keys{more} · any other key closes,Teclas{more} · cualquier otra tecla cierra
 Actions · {a},Acciones · {a}
@@ -732,3 +732,24 @@ Loading the cover…,Cargando la portada…
 Cover · Esc or a click closes,Portada · Esc o un clic la cierra
 The release: {url},El release: {url}
 What's new in rymus {tag}{more} · o opens the full release · any other key closes,Novedades de rymus {tag}{more} · o abre el release completo · cualquier otra tecla cierra
+yt-dlp could not start: {e},yt-dlp no pudo arrancar: {e}
+yt-dlp found no audio for it,yt-dlp no encontró su audio
+not available in your country,no está disponible en tu país
+age restricted: YouTube asks to sign in,restringida por edad: YouTube pide iniciar sesión
+YouTube is asking to confirm this is not a bot; try again in a while,YouTube pide confirmar que no es un bot; prueba de nuevo en un rato
+it is a private video,es un video privado
+only for the channel's members,solo para miembros del canal
+only with YouTube Premium,solo con YouTube Premium
+it is no longer on YouTube,ya no está en YouTube
+yt-dlp could not read it: updating yt-dlp usually fixes this,yt-dlp no pudo leerla: actualizar yt-dlp suele arreglarlo
+Could not play {title},No se pudo reproducir {title}
+{title} did not load · trying again…,{title} no cargó · intentando de nuevo…
+Playing {title} at the second try,Reproduciendo {title} al segundo intento
+Could not play {title}: {why},No se pudo reproducir {title}: {why}
+yt-dlp is missing: songs cannot play without it,Falta yt-dlp: sin él las canciones no pueden sonar
+yt-dlp {v} is {days} days old: songs may fail to play · update it with {how},yt-dlp {v} tiene {days} días: algunas canciones pueden no sonar · actualízalo con {how}
+YouTube has no song with this link,YouTube no tiene una canción con este enlace
+the link's page did not say which song it is,la página del enlace no dice qué canción es
+{title} by {artist} is not on YouTube Music,{title} de {artist} no está en YouTube Music
+Finding the song…,Buscando la canción…
+Playing {title} · {artist},Reproduciendo {title} · {artist}

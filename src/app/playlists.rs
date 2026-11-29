@@ -86,6 +86,17 @@ impl App {
         self.point_at_playlist(id);
         self.open_playlist(id, name);
     }
+    // A pasted link to one song plays it.
+    pub(super) fn play_link(&mut self, song: playlist::Song) {
+        let yt = self.yt.clone();
+        self.run_busy(tr!("Finding the song…").into(), move || {
+            let t = playlist::find_song(&yt, &song)?;
+            Ok(Box::new(move |app: &mut App| {
+                app.set_note(tr!("Playing {title} · {artist}", title = t.title, artist = t.artist));
+                app.play(vec![t]);
+            }) as Apply)
+        });
+    }
     // A pasted link becomes a playlist; pasting it again opens the one already made, keeping your changes to it.
     pub(super) fn import(&mut self, link: Link) {
         let source = link.url();

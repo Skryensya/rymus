@@ -364,6 +364,18 @@ fn pasting_a_link_makes_the_playlist_once() {
     assert_eq!(ui.app.db.playlists().len(), 1);
 }
 
+#[test]
+fn pasting_a_song_link_plays_it() {
+    let mut ui = Ui::new();
+    ui.ch('/');
+    ui.text("https://youtu.be/s1?si=shared");
+    ui.key(KeyCode::Enter);
+    ui.wait("the song", |ui| !ui.app.queue.is_empty());
+    assert_eq!(ui.app.queue[0].title, "Result One", "named as YouTube Music names it");
+    assert!(ui.told().contains(&json!(["loadfile", "https://music.youtube.com/watch?v=s1", "replace"])));
+    assert!(ui.app.db.playlists().is_empty(), "a song is not a playlist");
+}
+
 // ---------- Home ----------
 fn busy_library(db: &Db) {
     for i in 0..60 {
@@ -755,6 +767,21 @@ fn open_album(ui: &mut Ui) {
     assert!(ui.shows("Long Road"));
     ui.key(KeyCode::Enter);
     ui.wait("the album page", |ui| ui.app.title.starts_with("Long Road"));
+}
+
+#[test]
+fn an_album_of_one_song_shows_just_the_song() {
+    let mut ui = Ui::new();
+    ui.search("single");
+    ui.key(KeyCode::Right); // the Albums tab
+    assert!(ui.shows("Just One"));
+    ui.key(KeyCode::Enter);
+    ui.wait("the album page", |ui| ui.app.title.starts_with("Just One"));
+    let kinds: Vec<crate::item::Kind> = ui.app.items.iter().map(|i| i.kind).collect();
+    assert_eq!(kinds, [crate::item::Kind::Track], "no Play album, Shuffle or Songs heading for a single song");
+    assert!(!ui.shows("Play album") && ui.shows("Only Song"), "{}", ui.screen().join("\n"));
+    ui.key(KeyCode::Enter);
+    assert!(ui.told().iter().any(|c| c[0] == "loadfile"), "Enter plays it");
 }
 
 #[test]
@@ -2367,4 +2394,24 @@ fn a_newer_version_shows_what_changed_once() {
         fresh.app.handle(m); // whatever the background answers
     }
     assert!(fresh.app.news.is_none(), "a first run ever has no before to compare with");
+}
+
+#[test]
+fn a_song_that_does_not_load_is_tried_again_then_says_why() {
+    let mut ui = Ui::new();
+    ui.play_a_result();
+    ui.mpv_says(json!({"event": "end-file", "reason": "error", "file_error": "loading failed"}));
+    ui.wait("the second try", |ui| ui.app.note.contains("second try"));
+    let told = ui.told();
+    assert!(told.contains(&json!(["loadfile", "https://stream.test/s1", "insert-at", 0])), "{told:?}");
+    assert!(told.contains(&json!(["playlist-play-index", 0])), "back to it: {told:?}");
+    // failing again: no third try, the note says so
+    ui.mpv_says(json!({"event": "end-file", "reason": "error", "file_error": "loading failed"}));
+    assert!(ui.app.msg.contains("Could not play Result One"), "{}", ui.app.msg);
+    assert!(!ui.told().iter().any(|c| c[0] == "playlist-play-index"));
+    // a song YouTube no longer has: why, in words
+    ui.app.queue[1].id = "bad1".into();
+    ui.property("playlist-pos", json!(1));
+    ui.mpv_says(json!({"event": "end-file", "reason": "error", "file_error": "loading failed"}));
+    ui.wait("the reason", |ui| ui.app.msg.contains("no longer on YouTube"));
 }

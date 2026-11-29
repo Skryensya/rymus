@@ -274,10 +274,13 @@ impl App {
                 self.song_over(reason);
                 self.log_end(reason);
                 if reason == "error" {
-                    self.msg = match e["file_error"].as_str() {
-                        Some("loading failed") => tr!("Could not load this track (yt-dlp failed). It may be restricted or unavailable.").into(),
-                        other => tr!("Playback error: {a}", a = other.unwrap_or("unknown")),
-                    };
+                    // once more with yt-dlp of our own, which also says why when it cannot
+                    let failed = usize::try_from(self.pos).ok().and_then(|p| self.queue.get(p)).cloned();
+                    match failed {
+                        Some(t) if !self.downloaded(&t.id) && self.retried.insert(t.id.clone()) => self.retry(t),
+                        Some(t) => self.msg = tr!("Could not play {title}", title = t.title),
+                        None => self.msg = tr!("Playback error: {a}", a = e["file_error"].as_str().unwrap_or("unknown")),
+                    }
                 }
                 if reason != "redirect" && reason != "error" && self.pos >= self.queue.len() as i64 - 1 {
                     self.pos = -1;
@@ -431,16 +434,41 @@ impl App {
                 self.resolving.insert(t.id.clone());
                 let (id, uid, url, tx, format) = (t.id.clone(), t.uid, track_url(t), self.tx.clone(), self.format);
                 std::thread::spawn(move || {
-                    let out = std::process::Command::new("yt-dlp")
-                        .args(["-g", "-f", format, "--no-playlist", &url])
-                        .stdin(std::process::Stdio::null())
-                        .stderr(std::process::Stdio::null())
-                        .output();
-                    let url = out.ok().filter(|o| o.status.success()).and_then(|o| String::from_utf8_lossy(&o.stdout).lines().next().map(|l| l.trim().to_string()));
+                    let url = crate::ytdlp::resolve(&url, format).ok(); // a failure is told if it fails again when it plays
                     let _ = tx.send(Msg::Resolved { id, uid, url });
                 });
             }
             i += 1;
+        }
+    }
+    // A song that did not load (an old address, a yt-dlp hiccup): asked for again. mpv went on to the next one
+    // meanwhile; when the audio is found it goes back to it, else the note says why.
+    fn retry(&mut self, t: Item) {
+        self.set_note(tr!("{title} did not load · trying again…", title = t.title));
+        let (tx, url, format) = (self.tx.clone(), track_url(&t), self.format);
+        std::thread::spawn(move || {
+            let got = crate::ytdlp::resolve(&url, format);
+            let _ = tx.send(Msg::Apply(Box::new(move |app: &mut App| app.retried(t, got))));
+        });
+    }
+    fn retried(&mut self, t: Item, got: Result<String, String>) {
+        let Some(idx) = self.queue.iter().position(|q| q.uid == t.uid) else { return }; // taken off the queue meanwhile
+        match got {
+            Ok(url) => {
+                self.direct.insert(t.id.clone());
+                self.streams.insert(t.uid, url.clone());
+                self.cmd(json!(["playlist-remove", idx]));
+                self.cmd(json!(["loadfile", url, "insert-at", idx]));
+                // back to it, unless you chose something else in the meantime
+                if [idx as i64, idx as i64 + 1, -1].contains(&self.pos) {
+                    self.cmd(json!(["playlist-play-index", idx]));
+                }
+                self.set_note(tr!("Playing {title} at the second try", title = t.title));
+            }
+            Err(why) => {
+                self.note.clear();
+                self.msg = tr!("Could not play {title}: {why}", title = t.title, why = why);
+            }
         }
     }
     pub(super) fn resolved(&mut self, id: String, uid: u64, url: Option<String>) {

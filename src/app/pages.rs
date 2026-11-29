@@ -84,7 +84,8 @@ impl App {
         let tracks = yt.album(&album)?;
         Ok(Box::new(move |app: &mut App| {
             let button = |id: &str, title: &str| Item { kind: Kind::Button, id: id.into(), title: title.into(), cover: album.cover.clone(), ..Default::default() };
-            let mut rows = vec![button("play", tr!("▶ Play album")), button("shuffle", tr!("⤮ Shuffle")), Item::header(tr!("Songs"))];
+            // one song (a single, a one-song EP): playing or shuffling "all" is just playing it, so only the song
+            let mut rows = if tracks.len() > 1 { vec![button("play", tr!("▶ Play album")), button("shuffle", tr!("⤮ Shuffle")), Item::header(tr!("Songs"))] } else { vec![] };
             rows.extend(tracks);
             app.enter_list(format!("{} · {}", album.title, album.author), rows, true, 0);
             app.head = Some(album);

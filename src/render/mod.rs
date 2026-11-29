@@ -207,7 +207,7 @@ impl App {
             (true, Some(Naming::Folder)) => (tr!("Downloads folder · Enter saves, Esc cancels"), tr!("a folder path"), a),
             (true, Some(Naming::Filter)) => (tr!("Filter this list · Enter keeps · Esc clears"), tr!("type a title, artist or album"), a),
             (true, Some(_)) => (tr!("Name"), "", a),
-            _ => (tr!("/ Search"), tr!("artists, albums, songs, or a Spotify / YouTube playlist link"), a),
+            _ => (tr!("/ Search"), tr!("artists, albums, songs, or a link to a song or playlist"), a),
         };
         let search = search_bar(w, label, self.typing, if self.typing { &self.buf } else { &self.query }, hint, field_color, !compact);
         g.field_x1 = w;

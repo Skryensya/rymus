@@ -13,6 +13,7 @@ mod item; //     one row of any list (a song, an album, a header…)
 
 // Talking to the outside
 mod mpv; //      the player, driven over its IPC socket
+mod ytdlp; //    yt-dlp: the audio of a song, why it failed, and whether it is out of date
 mod yt; //       YouTube Music without an account
 mod lyrics; //   lyrics from LRCLIB
 mod playlist; // importing a playlist from a pasted link

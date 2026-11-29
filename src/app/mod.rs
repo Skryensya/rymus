@@ -466,6 +466,7 @@ pub struct App {
     direct: HashSet<String>,
     streams: HashMap<u64, String>, // what yt-dlp resolved, by queue entry: the crossfade's end plays it
     resolving: HashSet<String>,
+    retried: HashSet<String>, // songs that failed and were tried once more this run
     pub session: Option<Session>,
     pub likes: HashSet<String>,
     pub dislikes: HashSet<String>,
@@ -534,7 +535,7 @@ impl App {
             endless: false, generation: 0, filling: None, removed: HashSet::new(), result_lists: HashSet::new(), found: None, sleep: None, undo: vec![], filter: None, palette: None, played: vec![], library: vec![], releases: 0, downloads: Downloads::default(),
             naming: None, playlists: vec![], playlists_sel: 0, playlist_views: HashMap::new(), importing: false,
             queue: vec![], pos: -1, paused: false, sounding: None, repeat: Repeat::Off, loading: false, time: 0, dur: 0.0, vol, play_id: None,
-            direct: HashSet::new(), streams: HashMap::new(), resolving: HashSet::new(), session, likes, dislikes,
+            direct: HashSet::new(), streams: HashMap::new(), resolving: HashSet::new(), retried: HashSet::new(), session, likes, dislikes,
             wave, accent: None, player_top: false, viz_style: 0, fade: 0.0, tail: None, fading: None, crossing: false, faded: false, format: config::format("best"), settings: vec![], apos: None, resumed: now, reloaded: false, config_menu: true, levels: Default::default(), bands: [0.0; BANDS], energy: 0.0, trip_on: false, trip: Show::default(), trip_lyrics, trip_t: 0.0, trip_at: now,
             covers: HashMap::new(), rasters: HashMap::new(), kitty: cover::supported(), shown: String::new(), shown_head: String::new(), want: String::new(), want_at: now,
             redraw_at: None, theme: Default::default(), lyric_cache: HashMap::new(),
