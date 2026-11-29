@@ -17,6 +17,28 @@ impl App {
         if crate::db::now_ms() - checked > 86_400_000 {
             self.ask_github(false);
         }
+        self.check_ytdlp();
+    }
+    // An old yt-dlp is the usual reason songs stop playing: YouTube changes every few weeks. Said at start, with the
+    // command that updates it for the way it was installed.
+    fn check_ytdlp(&mut self) {
+        if cfg!(test) {
+            return;
+        }
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let Some((v, path)) = crate::ytdlp::version() else {
+                let _ = tx.send(Msg::Apply(Box::new(|app: &mut App| app.msg = tr!("yt-dlp is missing: songs cannot play without it").into())));
+                return;
+            };
+            let days = crate::ytdlp::age(&v, crate::db::now_ms() / 86_400_000).unwrap_or(0);
+            if days > crate::ytdlp::STALE_DAYS {
+                let how = crate::ytdlp::upgrade_command(&path);
+                let _ = tx.send(Msg::Apply(Box::new(move |app: &mut App| {
+                    app.set_note(tr!("yt-dlp {v} is {days} days old: songs may fail to play · update it with {how}", v = v, days = days, how = how));
+                })));
+            }
+        });
     }
     // The first run of a newer rymus than the last one shows what changed, from its release notes. A first run ever,
     // or one after the data was deleted, shows nothing: there is no "before" to compare with.

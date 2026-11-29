@@ -88,6 +88,10 @@ Once a day rymus asks GitHub for the name of its latest release (nothing about y
 
 The first time a new version opens, a small panel shows what changed; `o` opens the full release on GitHub.
 
+### When a song does not play
+
+Almost always it is an old `yt-dlp`: YouTube changes every few weeks and yt-dlp follows. rymus checks its date when it opens and, past a month, says so with the command that updates it for the way it was installed (`brew upgrade yt-dlp`, `pipx upgrade yt-dlp`, `pip install -U yt-dlp` or `yt-dlp -U`). A song that does not load is tried once more by itself and plays if it can; otherwise the note says why in words: not available in your country, age restricted, no longer on YouTube, or that yt-dlp needs updating. If a search finds nothing, check the spelling of the artist as YouTube Music writes it: its search does not fix typos.
+
 ## A quick tour
 
 1. Press `/`, type an artist or a song, press `Enter`.
@@ -162,6 +166,8 @@ An **album page** has the songs on the left and the cover on the right, with the
 What you add yourself (`a`, or *Play next*) always plays before the rest, and stays when you play something else. `J` `K` move a song, `d` removes it, `c` removes the radio's songs or all but what plays. Albums and playlists play in their own order; songs from a search are followed by a radio that tops the queue up as it runs out.
 
 `+ New playlist` creates an empty one. To import one, press `/`, paste its link and press `Enter`. Only public (or unlisted) playlists can be read, since there is no account. Spotify gives only the first 100 songs, each looked up on YouTube Music, so a few may not be found. Importing is a one-time copy.
+
+A link to one song plays it: paste it in `/` and press `Enter`. YouTube and YouTube Music links play as they are. Spotify, Deezer and Apple Music links give the song's title and artist, and rymus plays that song from YouTube Music, if it is there.
 
 `u` takes back what you just removed: songs from the queue, a playlist, a song in one, an album's likes.
 
@@ -287,7 +293,8 @@ Likes, history, playlists and settings stay in `~/.rymus/rymus.db` (`YM_DB` poin
 The services used receive only what a request needs:
 
 - **YouTube Music**: your searches and the songs you play, ask credits for or ask recommendations for
-- **Spotify**: the id of a playlist you paste
+- **Spotify**: the id of a playlist or song you paste
+- **Deezer / Apple Music**: the song link you paste
 - **LRCLIB**: title, artist, album and length, when you open lyrics or download a song
 - **MusicBrainz / ListenBrainz**: artist names and ids, for Discover and radio
 - **GitHub**: the name of the latest release, once a day (off in Config → General), its notes once after an update, and the download when you update

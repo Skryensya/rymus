@@ -1,4 +1,5 @@
 // YouTube Music without an account: the few InnerTube calls rymus needs, parsed from their JSON.
+use crate::i18n::tr;
 use crate::item::{clean, Item, Kind};
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -392,13 +393,17 @@ pub struct Artist {
 }
 
 pub fn parse_radio(v: &Value) -> Vec<Item> {
+    panel(v, false)
+}
+// The songs of the "up next" panel; music videos only when asked for (a pasted link may be one).
+fn panel(v: &Value, with_videos: bool) -> Vec<Item> {
     let mut out: Vec<Item> = Vec::new();
     let Some(panel) = first(v, "playlistPanelRenderer") else { return out };
     for entry in panel["contents"].as_array().into_iter().flatten() {
         // a "wrapper" entry carries the song and its video version: take the primary one
         let wrapper = &entry["playlistPanelVideoWrapperRenderer"]["primaryRenderer"];
         let Some(x) = first(if wrapper.is_null() { entry } else { wrapper }, "playlistPanelVideoRenderer") else { continue };
-        if is_video(x) {
+        if !with_videos && is_video(x) {
             continue;
         }
         let gs = groups(runs(&x["longBylineText"]));
@@ -524,6 +529,11 @@ impl Yt {
         let partial = tracks.len() >= MOST;
         Ok((name, tracks, partial))
     }
+    // One song by its id, as YouTube Music names it: the first entry of its "up next".
+    pub fn song(&self, video: &str) -> Result<Item, String> {
+        let page = self.call("next", json!({"videoId": video, "isAudioOnly": true}))?;
+        panel(&page, true).into_iter().find(|t| t.id == video).ok_or_else(|| tr!("YouTube has no song with this link").into())
+    }
     pub fn radio(&self, video: &str) -> Result<Vec<Item>, String> {
         let body = json!({"videoId": video, "playlistId": format!("RDAMVM{video}"), "isAudioOnly": true});
         Ok(parse_radio(&self.call("next", body)?))
@@ -565,6 +575,12 @@ mod fake {
                 "flexColumns": [{"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Long Road"}]}}},
                     {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Album"}, {"text": " • "}, {"text": "Band"}, {"text": " • "}, {"text": "2019"}]}}}]}}]}),
             "browse" if body["browseId"] == "MPREroad" => json!({"musicShelfRenderer": {"contents": [row("a1", "Opening", ""), row("a2", "Middle", ""), row("a3", "Ending", "")]}}),
+            // an EP of one song
+            "search" if body["params"] == ALBUMS && body["query"] == "single" => json!({"rows": [{"musicResponsiveListItemRenderer": {
+                "navigationEndpoint": {"browseEndpoint": {"browseId": "MPREone"}},
+                "flexColumns": [{"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Just One"}]}}},
+                    {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "EP"}, {"text": " • "}, {"text": "Band"}]}}}]}}]}),
+            "browse" if body["browseId"] == "MPREone" => json!({"musicShelfRenderer": {"contents": [row("o1", "Only Song", "")]}}),
             "search" if body["params"] == ALBUMS || body["params"] == ARTISTS => json!({}),
             // a second page, reached by its token
             "search" if body["continuation"] == "more" => json!({"rows": [row("m1", "Later One", "Band"), row("m2", "Later Two", "Band")]}),

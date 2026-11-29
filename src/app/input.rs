@@ -450,6 +450,8 @@ impl App {
                     self.reopen_results();
                 } else if let Some(link) = playlist::link(&text) {
                     self.import(link);
+                } else if let Some(song) = playlist::song_link(&text) {
+                    self.play_link(song);
                 } else {
                     self.run_search(text);
                 }
