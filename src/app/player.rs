@@ -240,6 +240,8 @@ impl App {
                     self.unfade();
                 }
                 self.loading = true;
+                self.settled = false;
+                self.entry = e["playlist_entry_id"].as_i64();
                 self.msg.clear();
                 self.play_dur = 0.0;
             }
@@ -261,6 +263,8 @@ impl App {
                     self.hook("playing", t, json!({}));
                 }
                 self.sync_eq();
+                self.settled = true;
+                self.apply_swaps();
                 self.preload();
                 self.keep_going();
                 if self.tab == Tab::Home {
@@ -269,10 +273,17 @@ impl App {
                 }
             }
             "end-file" => {
-                self.loading = false;
+                self.settled = false;
                 let reason = e["reason"].as_str().unwrap_or("");
                 self.song_over(reason);
                 self.log_end(reason);
+                // The song of a queue that was just replaced: it was counted above, but it says nothing about the
+                // new queue. Read as the new queue's end it set `pos` to -1 while the new song loaded, and the
+                // preload then swapped that very song out from under mpv (it never played).
+                if e["playlist_entry_id"].as_i64().is_some_and(|id| self.replaced == Some(id)) {
+                    return true;
+                }
+                self.loading = false;
                 if reason == "error" {
                     // once more with yt-dlp of our own, which also says why when it cannot
                     let failed = usize::try_from(self.pos).ok().and_then(|p| self.queue.get(p)).cloned();
@@ -318,6 +329,9 @@ impl App {
         self.queue = tracks;
         self.direct.clear();
         self.streams.clear();
+        self.swaps.clear();
+        self.replaced = self.entry; // its end-file is still to come
+        self.settled = false;
         self.pos = 0;
         self.loading = true;
         self.paused = false;
@@ -415,6 +429,7 @@ impl App {
         if let Some((id, heard, duration)) = left.counting {
             (self.play_id, self.heard, self.play_dur) = (Some(id), heard, duration);
         }
+        self.settled = true; // mpv is in the middle of a song it loaded before
         self.cmd(json!(["set_property", "idle", "yes"]));
         self.cmd(json!(["script-message", crate::platform::BACK])); // we read the measurements again
     }
@@ -430,7 +445,8 @@ impl App {
         let end = self.queue.len().min((self.pos + 1).max(0) as usize + 5);
         while i < end && self.resolving.len() < 2 {
             let t = &self.queue[i];
-            if !self.direct.contains(&t.id) && !self.resolving.contains(&t.id) && !self.downloaded(&t.id) {
+            let waiting = self.swaps.iter().any(|(_, uid, _)| *uid == t.uid);
+            if !self.direct.contains(&t.id) && !self.resolving.contains(&t.id) && !waiting && !self.downloaded(&t.id) {
                 self.resolving.insert(t.id.clone());
                 let (id, uid, url, tx, format) = (t.id.clone(), t.uid, track_url(t), self.tx.clone(), self.format);
                 std::thread::spawn(move || {
@@ -474,20 +490,33 @@ impl App {
     pub(super) fn resolved(&mut self, id: String, uid: u64, url: Option<String>) {
         self.resolving.remove(&id);
         match url.filter(|u| !u.is_empty()) {
-            Some(url) => {
-                // the queue may have changed while yt-dlp ran
-                if let Some(idx) = self.queue.iter().position(|t| t.uid == uid).filter(|&i| i as i64 > self.pos) {
-                    self.direct.insert(id);
-                    self.streams.insert(uid, url.clone());
-                    self.cmd(json!(["playlist-remove", idx]));
-                    self.cmd(json!(["loadfile", url, "insert-at", idx]));
-                }
-            }
+            Some(url) if self.safe_to_swap() => self.swap_in(id, uid, url),
+            Some(url) => self.swaps.push((id, uid, url)), // mpv is moving: once it has loaded the next song
             None => {
                 self.direct.insert(id); // do not retry a failing track forever
             }
         }
         self.preload();
+    }
+    // Swapping an entry is taking it out and putting the new address in its place. Taking out the entry mpv is on
+    // stops it and goes on to the next, with the swapped one left behind: so only when mpv sits on a loaded song,
+    // not in the last seconds of it (it may already be on the next), and never at or before `pos`.
+    fn safe_to_swap(&self) -> bool {
+        let ending = self.dur > 0.0 && self.raw_pos.is_some_and(|p| self.dur - p < 3.0);
+        self.settled && self.pos >= 0 && !ending
+    }
+    fn swap_in(&mut self, id: String, uid: u64, url: String) {
+        // the queue may have changed while yt-dlp ran; an entry already reached plays from YouTube's address
+        let Some(idx) = self.queue.iter().position(|t| t.uid == uid).filter(|&i| i as i64 > self.pos) else { return };
+        self.direct.insert(id);
+        self.streams.insert(uid, url.clone());
+        self.cmd(json!(["playlist-remove", idx]));
+        self.cmd(json!(["loadfile", url, "insert-at", idx]));
+    }
+    pub(super) fn apply_swaps(&mut self) {
+        for (id, uid, url) in std::mem::take(&mut self.swaps) {
+            self.swap_in(id, uid, url);
+        }
     }
 
     // ---------- queue editing (queue mirrors mpv's playlist, entry by entry) ----------

@@ -2449,6 +2449,63 @@ fn a_newer_version_shows_what_changed_once() {
     assert!(fresh.app.news.is_none(), "a first run ever has no before to compare with");
 }
 
+// Playing a search result while another song plays at the top of its queue: mpv sends no playlist-pos (0 stays 0),
+// only the old song's end. Read as the end of the new one-song queue, it left `pos` at -1, and the preload then
+// swapped out the song being loaded: it never played and the next one did instead.
+#[test]
+fn a_new_song_is_not_swapped_out_by_the_end_of_the_one_it_replaced() {
+    let mut ui = Ui::new();
+    ui.search("band");
+    ui.key(KeyCode::Enter);
+    ui.wait("the radio", |ui| ui.app.queue.len() > 1);
+    ui.mpv_says(json!({"event": "start-file", "playlist_entry_id": 1}));
+    ui.property("playlist-pos", json!(0));
+    ui.mpv_says(json!({"event": "file-loaded"}));
+    ui.search("another");
+    ui.key(KeyCode::Down);
+    ui.key(KeyCode::Enter); // another result alone, its radio still on the way
+    let chosen = ui.app.queue[0].clone();
+    assert_eq!((chosen.title.as_str(), ui.app.queue.len()), ("Result Two", 1));
+    ui.mpv_says(json!({"event": "end-file", "reason": "stop", "playlist_entry_id": 1}));
+    ui.mpv_says(json!({"event": "start-file", "playlist_entry_id": 2}));
+    assert_eq!(ui.app.pos, 0, "the old song's end is not the new queue's");
+    assert!(ui.app.loading, "the new song is still loading");
+    ui.wait("the radio", |ui| ui.app.queue.len() > 1);
+    ui.told();
+    // its address, found while mpv still loads it: mpv keeps it
+    ui.app.handle(Msg::Resolved { id: chosen.id.clone(), uid: chosen.uid, url: Some("https://stream.test/x".into()) });
+    let told = ui.told();
+    assert!(!told.iter().any(|c| c[0] == "playlist-remove"), "the song mpv is on stays: {told:?}");
+    ui.mpv_says(json!({"event": "file-loaded"}));
+    assert!(!ui.told().iter().any(|c| c[0] == "playlist-remove"), "nor once it plays: it is no longer ahead");
+}
+
+// The address of the next song arriving while mpv moves on to it (the song before ended, or failed to load): swapping
+// it then would stop it. It waits until mpv has loaded a song, and goes in only if still ahead.
+#[test]
+fn an_address_found_while_mpv_moves_on_waits_until_it_has_loaded() {
+    let mut ui = Ui::new();
+    ui.play_a_result();
+    let next = ui.app.queue[1].clone();
+    let after = ui.app.queue[2].clone();
+    ui.mpv_says(json!({"event": "end-file", "reason": "eof"}));
+    ui.app.handle(Msg::Resolved { id: next.id.clone(), uid: next.uid, url: Some("https://stream.test/next".into()) });
+    ui.app.handle(Msg::Resolved { id: after.id.clone(), uid: after.uid, url: Some("https://stream.test/after".into()) });
+    assert!(!ui.told().iter().any(|c| c[0] == "playlist-remove"), "nothing swapped while mpv moves");
+    ui.mpv_says(json!({"event": "start-file"}));
+    ui.property("playlist-pos", json!(1));
+    ui.mpv_says(json!({"event": "file-loaded"}));
+    let told = ui.told();
+    assert!(!told.contains(&json!(["playlist-remove", 1])), "the song now playing is left alone: {told:?}");
+    assert!(told.contains(&json!(["playlist-remove", 2])) && told.contains(&json!(["loadfile", "https://stream.test/after", "insert-at", 2])), "{told:?}");
+    // settled in the middle of a song, an address goes in at once; in its last seconds it waits
+    let later = ui.app.queue[3].clone();
+    ui.property("duration", json!(200.0));
+    ui.property("time-pos", json!(198.5));
+    ui.app.handle(Msg::Resolved { id: later.id.clone(), uid: later.uid, url: Some("https://stream.test/later".into()) });
+    assert!(!ui.told().iter().any(|c| c[0] == "playlist-remove"), "not as the song ends");
+}
+
 #[test]
 fn a_song_that_does_not_load_is_tried_again_then_says_why() {
     let mut ui = Ui::new();
