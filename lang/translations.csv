@@ -246,7 +246,8 @@ nothing is playing,no suena nada
 rymus help lists them","comando desconocido: {other}
 rymus help los lista"
 cannot open {a}: {e},no se puede abrir {a}: {e}
-cannot talk to mpv: it did not start,no se puede hablar con mpv: no inició
+cannot talk to mpv: it did not open its control socket in 15 seconds,no se puede hablar con mpv: no abrió su canal de control en 15 segundos
+mpv closed right after starting ({why}),mpv se cerró apenas arrancó ({why})
 cannot find rymus to restart it,no se encuentra rymus para reiniciarlo
 could not restart: {error}{a},no se pudo reiniciar: {error}{a}
 " · the music keeps playing, run rymus again"," · la música sigue sonando, vuelve a abrir rymus"

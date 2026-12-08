@@ -1164,6 +1164,29 @@ fn restart_keeps_the_music_and_the_listening_count() {
     assert!(!ui.app.quit && !ui.app.restart, "other Cmd keys do nothing");
 }
 
+#[test]
+fn pasting_is_text_and_never_a_command() {
+    // Out of typing, pasted letters are not commands (v is the big player, c clears, q quits): it starts a search.
+    let mut ui = Ui::new();
+    ui.play_a_result();
+    let full = ui.app.full;
+    ui.app.handle(Msg::Paste("vcq z\nb".into()));
+    assert!(ui.app.typing && !ui.app.quit && ui.app.full == full);
+    assert_eq!(ui.app.buf, "vcq z b", "a new line is a space, not Enter");
+    // While typing it goes in at the cursor.
+    ui.key(KeyCode::Left);
+    ui.app.handle(Msg::Paste("XY".into()));
+    assert_eq!(ui.app.buf, "vcq z XYb");
+    // Cmd V and Cmd C are not ours as letters: they do nothing by themselves.
+    let mut ui = Ui::new();
+    ui.play_a_result();
+    let full = ui.app.full;
+    for c in ['v', 'c'] {
+        ui.press(KeyCode::Char(c), KeyModifiers::SUPER);
+    }
+    assert!(!ui.app.typing && !ui.app.quit && ui.app.full == full, "Cmd V and Cmd C act as no letter");
+}
+
 // ---------- liked ----------
 #[test]
 fn the_liked_tab_ends_with_a_small_section_of_disliked_songs() {

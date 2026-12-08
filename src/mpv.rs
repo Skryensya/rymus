@@ -34,6 +34,8 @@ impl Mpv {
         if let Ok(extra) = std::env::var("YM_MPV_ARGS") {
             cmd.args(extra.split_whitespace()); // e.g. YM_MPV_ARGS=--ao=null for silent runs
         }
+        // its errors (only those) go to a file, to say why when it does not come up
+        cmd.arg(format!("--log-file={}", path.replace(".sock", ".err"))).arg("--msg-level=all=error");
         cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         platform::detached(&mut cmd);
         let child = cmd.spawn()?;
@@ -135,6 +137,16 @@ impl Mpv {
         cfg!(test) || platform::start_drain(&self.viz, &self.path)
     }
 
+    /// Why the player is gone, when it has already ended: how it ended and the last thing it said.
+    pub fn ended(&mut self) -> Option<String> {
+        let status = self.child.as_mut()?.try_wait().ok()??;
+        let said = std::fs::read_to_string(self.path.replace(".sock", ".err")).unwrap_or_default();
+        let mut lines: Vec<&str> = said.lines().rev().filter(|l| !l.trim().is_empty()).take(2).collect();
+        lines.reverse();
+        let last = lines.join(" | ");
+        Some(if last.is_empty() { status.to_string() } else { format!("{status}: {last}") })
+    }
+
     pub fn stop(&mut self) {
         self.cmd(serde_json::json!(["quit"]));
         if let Some(mut child) = self.child.take() {
@@ -142,5 +154,6 @@ impl Mpv {
             let _ = child.wait();
         }
         platform::remove(&self.path, &self.viz);
+        let _ = std::fs::remove_file(self.path.replace(".sock", ".err"));
     }
 }

@@ -15,6 +15,7 @@ impl App {
             // Shift and friends on their own are reported too: they are not keys to act on
             Msg::Key(k) if k.kind != KeyEventKind::Release && !matches!(k.code, KeyCode::Modifier(_)) => self.on_key(k),
             Msg::Key(_) => return false,
+            Msg::Paste(text) => self.on_paste(&text),
             Msg::Mouse(e) => return self.on_mouse(e),
             Msg::Resize => {
                 self.clear_screen = true;
@@ -334,6 +335,20 @@ impl App {
         self.typing = true;
     }
 
+    // Pasted text goes into the line being typed, or starts a search with it (a link imports as a playlist once Enter
+    // is pressed). It is only text: no letter of it can act as a command, and a new line does not press Enter.
+    pub(super) fn on_paste(&mut self, text: &str) {
+        if self.menu.is_some() && self.palette.is_none() || self.viewer.url.is_some() {
+            return;
+        }
+        if !self.typing {
+            self.start_typing();
+        }
+        for c in text.chars().map(|c| if c.is_control() { ' ' } else { c }) {
+            self.typing_key(KeyCode::Char(c), false);
+        }
+    }
+
     pub(super) fn on_key(&mut self, k: KeyEvent) {
         let ctrl = k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
         let shift = k.modifiers.contains(KeyModifiers::SHIFT);
@@ -360,7 +375,14 @@ impl App {
             return self.quit_keeping_music();
         }
         if cmd {
-            return; // other Cmd keys are not ours, and must not act as the letter alone
+            // ⌘V pastes, and ⌘C is the terminal's to copy with. The rest of the Cmd keys are not ours either, and
+            // must not act as the letter alone.
+            if ch == Some('v') {
+                if let Some(text) = crate::platform::paste() {
+                    self.on_paste(&text);
+                }
+            }
+            return;
         }
         // Space only plays and pauses, wherever you are (except while typing); Shift+Space is Enter.
         let mut code = k.code;

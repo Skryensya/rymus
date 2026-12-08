@@ -75,6 +75,7 @@ pub enum Tab {
 pub type Apply = Box<dyn FnOnce(&mut App) + Send>;
 pub enum Msg {
     Key(KeyEvent),
+    Paste(String), // ⌘V (or the terminal's paste): text, never keys
     Mouse(MouseEvent),
     Resize,
     Mpv(Value),

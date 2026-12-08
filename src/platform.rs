@@ -175,6 +175,18 @@ pub fn copy(text: &str) -> bool {
     })
 }
 
+// What is on the clipboard: pbpaste on macOS; wl-paste, xclip or xsel on Linux. None when there is no tool or no text.
+pub fn paste() -> Option<String> {
+    if cfg!(test) {
+        return None; // a test never reads your clipboard
+    }
+    let tools: &[&[&str]] = if cfg!(target_os = "macos") { &[&["pbpaste"]] } else { &[&["wl-paste", "--no-newline"], &["xclip", "-selection", "clipboard", "-o"], &["xsel", "--clipboard", "--output"]] };
+    tools.iter().find_map(|t| {
+        let out = Command::new(t[0]).args(&t[1..]).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output().ok()?;
+        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned()).filter(|s| !s.is_empty())
+    })
+}
+
 // Opens a web page in the browser: open on macOS, xdg-open on Linux.
 pub fn open_url(url: &str) -> bool {
     if cfg!(test) {

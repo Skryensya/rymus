@@ -57,7 +57,8 @@ use std::time::{Duration, Instant};
 const TICK: Duration = Duration::from_millis(40);
 const FRAME_DELAY: Duration = Duration::from_millis(30); // several changes in a row make one frame
 
-// Alt screen, hidden cursor, autowrap off (a wide glyph then clips instead of wrapping), mouse press/drag + SGR.
+// Alt screen, hidden cursor, autowrap off (a wide glyph then clips instead of wrapping), mouse press/drag + SGR, and
+// bracketed paste: what is pasted arrives whole as text, never as keys that could act as commands.
 // Restored when dropped, also if something panics.
 // Shift+Space looks exactly like Space unless the terminal reports every key as an escape code (kitty keyboard protocol,
 // with the shifted character too). Terminals without it ignore this. Off while typing, so composed text arrives as text.
@@ -69,7 +70,7 @@ impl Screen {
     fn enter() -> std::io::Result<Screen> {
         terminal::enable_raw_mode()?;
         let mut out = std::io::stdout();
-        out.write_all(b"\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[2J\x1b[?1000h\x1b[?1002h\x1b[?1006h")?;
+        out.write_all(b"\x1b[?1049h\x1b[?25l\x1b[?7l\x1b[2J\x1b[?1000h\x1b[?1002h\x1b[?1006h\x1b[?2004h")?;
         out.flush()?;
         Ok(Screen)
     }
@@ -78,7 +79,7 @@ impl Drop for Screen {
     fn drop(&mut self) {
         let mut out = std::io::stdout();
         let _ = out.write_all(NORMAL_KEYS);
-        let _ = write!(out, "{}\x1b[?1000l\x1b[?1002l\x1b[?1006l\x1b[?7h\x1b[?25h\x1b[?1049l", cover::CLEAR);
+        let _ = write!(out, "{}\x1b[?2004l\x1b[?1000l\x1b[?1002l\x1b[?1006l\x1b[?7h\x1b[?25h\x1b[?1049l", cover::CLEAR);
         let _ = out.flush();
         let _ = terminal::disable_raw_mode();
     }
@@ -270,7 +271,7 @@ fn run() -> Result<(), String> {
     // mpv takes a fifth of a second to start (loading its libraries): the loop below reaches it without waiting, so
     // keys work from the first frame; until then what the app tells it waits in Mpv
     let mut events = Some(tx.clone());
-    let reach_by = Instant::now() + Duration::from_secs(5);
+    let reach_by = Instant::now() + Duration::from_secs(15); // a slow start (a busy machine) is not a failure
 
     let outputs = tx.clone();
     output::watch(move || outputs.send(Msg::OutputChanged).is_ok());
@@ -279,6 +280,7 @@ fn run() -> Result<(), String> {
         let msg = match event::read() {
             Ok(Event::Key(k)) => Msg::Key(k),
             Ok(Event::Mouse(m)) => Msg::Mouse(m),
+            Ok(Event::Paste(text)) => Msg::Paste(text),
             Ok(Event::Resize(..)) => Msg::Resize,
             Ok(_) => continue,
             Err(_) => Msg::Quit, // the terminal is gone
@@ -307,9 +309,13 @@ fn run() -> Result<(), String> {
                     let _ = to.send(Msg::Quit); // mpv is gone
                 });
                 events = None;
+            } else if let Some(why) = app.mpv.ended() {
+                // it ended by itself before listening: no point in waiting for it
+                app.mpv.stop();
+                return Err(tr!("mpv closed right after starting ({why})", why = why).into());
             } else if Instant::now() > reach_by {
                 app.mpv.stop();
-                return Err(tr!("cannot talk to mpv: it did not start").into());
+                return Err(tr!("cannot talk to mpv: it did not open its control socket in 15 seconds").into());
             }
         }
         let mut wake = draw_at.map_or(next_tick, |d| d.min(next_tick));
@@ -321,7 +327,7 @@ fn run() -> Result<(), String> {
             Ok(m) => {
                 let mut next = Some(m);
                 while let Some(m) = next {
-                    typed |= matches!(m, Msg::Key(_) | Msg::Mouse(_));
+                    typed |= matches!(m, Msg::Key(_) | Msg::Mouse(_) | Msg::Paste(_));
                     // a key repaints every line (e.g. after the terminal was cleared by hand), at most once a second:
                     // holding ↓ through a list writes only the lines that change
                     if matches!(m, Msg::Key(_)) && repainted.elapsed() > Duration::from_secs(1) {
