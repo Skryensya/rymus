@@ -12,8 +12,9 @@ pub fn graph(out: &str) -> String {
     let freqs: Vec<i64> = (0..BANDS).map(|i| (LOW * (HIGH / LOW).powf(i as f64 / (BANDS - 1) as f64)).round() as i64).collect();
     let labels = |p: &str| (0..BANDS).map(|i| format!("[{p}{i}]")).collect::<String>();
     let mut parts = vec![
-        // one measurement every ~21 ms
-        "aformat=sample_fmts=fltp:channel_layouts=stereo,asetnsamples=n=1024:p=0,asplit=2[orig][mix]".to_string(),
+        // one measurement every ~43 ms (at 48 kHz): the screen moves every 40 ms and takes the loudest of what it passed, so
+        // finer ones would show nothing more, and each frame costs a fixed amount on top of every sample (astats)
+        "aformat=sample_fmts=fltp:channel_layouts=stereo,asetnsamples=n=2048:p=0,asplit=2[orig][mix]".to_string(),
         format!("[mix]aformat=channel_layouts=mono,asplit={BANDS}{}", labels("s")),
     ];
     // two band-pass stages in a row: steeper slopes, so a loud bass does not light up its neighbors

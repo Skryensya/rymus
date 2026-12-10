@@ -30,7 +30,9 @@ impl App {
                 };
                 let detail = it.detail.clone().unwrap_or_else(|| match it.kind {
                     Kind::Album | Kind::Artist => {
-                        if it.year.is_empty() { it.author.clone() } else { format!("{} · {}", it.author, it.year) }
+                        let by = if it.year.is_empty() { it.author.clone() } else { format!("{} · {}", it.author, it.year) };
+                        // in the list that mixes songs, albums and artists, an album says so
+                        if it.kind == Kind::Album && self.results().is_some_and(|f| f.tab == 0) { format!("{} · {by}", tr!("Album")) } else { by }
                     }
                     Kind::ArtistStat => {
                         let likes = if it.likes > 0 { format!(" · {} {}", glyphs().like, it.likes) } else { String::new() };
@@ -123,7 +125,10 @@ impl App {
         let (w, iw, l, a, playing) = (v.w, v.iw, v.l, v.a, v.playing.as_deref());
         let sel = self.sel;
         // search results have their tabs on a line of their own, above the list
-        let tabs = self.results().map(|f| (f.tab, [0, 1, 2].map(|i| format!("{} {}{}", crate::i18n::t(KINDS[i]), f.lists[i].len(), if f.next[i].is_some() { "+" } else { "" }))));
+        let tabs = self.results().map(|f| (f.tab, [0, 1, 2, 3].map(|i| {
+            let more = if i == 0 { f.next.iter().any(Option::is_some) } else { f.next[i - 1].is_some() };
+            format!("{} {}{}", crate::i18n::t(KINDS[i]), f.lists[i].len(), if more { "+" } else { "" })
+        })));
         let head = usize::from(tabs.is_some());
         let l = l.saturating_sub(head);
         let top = sel.saturating_sub(l / 2).min(self.data().len().saturating_sub(l));
@@ -135,7 +140,7 @@ impl App {
             Tab::History => (tr!("History"), tr!("Nothing listened yet.")),
             Tab::Library => (tr!("Library"), tr!("Nothing yet: l on an album saves it, F follows an artist.")),
             _ if self.viewed_playlist().is_some() => (self.title.as_str(), tr!("Empty playlist. Press s on any song to add it.")),
-            _ => (if self.title.is_empty() { tr!("Results") } else { self.title.as_str() }, tabs.as_ref().map_or(tr!("No results."), |t| [tr!("No songs found."), tr!("No albums found."), tr!("No artists found.")][t.0])),
+            _ => (if self.title.is_empty() { tr!("Results") } else { self.title.as_str() }, tabs.as_ref().map_or(tr!("No results."), |t| [tr!("Nothing found."), tr!("No songs found."), tr!("No albums found."), tr!("No artists found.")][t.0])),
         };
         let narrowed = self.filtered().map(|f| tr!("Filter \"{a}\" · {b} · esc clears", a = f.text, b = f.rows.len()));
         let (t, c) = v.title(narrowed.as_deref().unwrap_or(def));

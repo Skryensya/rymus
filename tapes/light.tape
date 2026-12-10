@@ -11,8 +11,6 @@ Type "/"
 Type "daft punk"
 Enter
 Sleep 4s
-Left
-Sleep 500ms
 Enter
 Sleep 4s
 Down 2

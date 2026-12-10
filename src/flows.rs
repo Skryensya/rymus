@@ -179,7 +179,7 @@ fn every_view_fills_the_terminal_exactly() {
             check(&mut ui, &view);
             ui.key(KeyCode::Tab);
         }
-        for (open, view) in [('?', "help"), ('v', "full player"), ('y', "lyrics"), ('V', "trip"), ('m', "menu"), ('/', "typing")] {
+        for (open, view) in [('?', "help"), ('v', "full player"), ('y', "lyrics"), ('V', "trip"), ('m', "menu"), ('e', "listening"), ('E', "auto-like"), ('/', "typing")] {
             ui.ch(open);
             check(&mut ui, view);
             ui.key(KeyCode::Esc);
@@ -410,6 +410,67 @@ fn pasting_a_link_makes_the_playlist_once() {
 }
 
 #[test]
+fn e_says_which_song_is_playing_and_has_it_ready_without_playing_it() {
+    let mut ui = Ui::new();
+    ui.ch('e');
+    ui.wait("the song that was heard", |ui| ui.app.tab == Tab::Search && !ui.app.items.is_empty());
+    assert!(ui.app.title.starts_with("Heard: Result Two"), "{}", ui.app.title);
+    assert_eq!(ui.app.items[0].title, "Result Two", "the one heard comes first");
+    assert_eq!(loads(&ui.told()), 0, "nothing plays until you say so");
+    ui.key(KeyCode::Enter);
+    assert_eq!(ui.queue()[0], "Result Two");
+}
+
+#[test]
+fn rymus_pauses_to_listen_and_e_again_stops_and_goes_on() {
+    let mut ui = Ui::new();
+    ui.play_a_result();
+    ui.told();
+    ui.ch('e');
+    assert!(ui.told().contains(&json!(["set_property", "pause", true])));
+    assert!(ui.shows("What song is this? · Esc cancels"));
+    ui.key(KeyCode::Esc);
+    assert!(ui.told().contains(&json!(["set_property", "pause", false])));
+    assert!(!ui.shows("What song is this?"));
+}
+
+#[test]
+fn auto_like_likes_what_it_hears_once_and_never_takes_the_like_back() {
+    let mut ui = Ui::new();
+    ui.ch('E');
+    ui.wait("the like", |ui| ui.app.likes.contains("s2"));
+    assert!(ui.shows("Last song heard") && ui.shows("Result Two · Band"));
+    assert!(ui.shows("1 liked · playlist Auto-like "));
+    // the same song heard again
+    ui.app.auto_round_now();
+    ui.wait("the second round", |ui| !ui.app.auto_listening());
+    assert!(ui.app.likes.contains("s2"));
+    // the playlist holds it once
+    ui.key(KeyCode::Enter);
+    assert!(ui.app.title.starts_with("Auto-like "), "{}", ui.app.title);
+    assert_eq!(ui.app.items.iter().filter(|t| t.id == "s2").count(), 1);
+    // hidden, it goes on; E brings the panel back and E again stops it
+    assert!(ui.shows("auto-like panel"));
+    ui.ch('E');
+    assert!(ui.shows("Esc hides it"));
+    ui.ch('E');
+    assert!(ui.shows("Auto-like off · 1 songs in the playlist"));
+}
+
+#[test]
+fn auto_like_pauses_rymus_and_waits_while_it_plays() {
+    let mut ui = Ui::new();
+    ui.play_a_result();
+    ui.told();
+    ui.ch('E');
+    assert!(ui.told().contains(&json!(["set_property", "pause", true])));
+    ui.wait("the first round", |ui| !ui.app.auto_listening());
+    ui.property("pause", json!(false));
+    ui.app.auto_round_now();
+    assert!(!ui.app.auto_listening(), "it would only hear itself");
+}
+
+#[test]
 fn pasting_a_song_link_plays_it() {
     let mut ui = Ui::new();
     ui.ch('/');
@@ -474,9 +535,6 @@ fn home_shows_what_plays_next() {
 #[test]
 fn home_has_no_editor_any_more() {
     let mut ui = Ui::new();
-    let before = ui.screen();
-    ui.ch('e');
-    assert_eq!(ui.screen(), before, "e does nothing on Home");
     assert!(!ui.shows("edit home"));
 }
 
@@ -504,6 +562,45 @@ fn clicks_land_where_things_are_drawn() {
     assert_eq!(ui.app.cur().map(|t| t.title.as_str()), Some("Result Three"));
 }
 
+// ---------- the volume ----------
+#[test]
+fn the_volume_keys_move_five_percent_of_heard_loudness() {
+    let mut ui = Ui::new();
+    ui.play_a_result();
+    ui.told();
+    ui.ch('-');
+    let told = ui.told();
+    let want = crate::loudness::to_engine(95.0);
+    assert!(told.iter().any(|c| c[0] == "set_property" && c[1] == "volume" && (c[2].as_f64().unwrap() - want).abs() < 1e-9), "{told:?}");
+    assert!(ui.shows("vol 95"), "it shows at once, without waiting for mpv: {}", ui.screen().join("\n"));
+    ui.ch('-');
+    ui.ch('-');
+    assert_eq!(ui.app.vol, 85, "keys faster than mpv answers still add up");
+    // + stops at 100, - at silence
+    for _ in 0..5 {
+        ui.ch('+');
+    }
+    assert_eq!(ui.app.vol, 100);
+    for _ in 0..25 {
+        ui.ch('-');
+    }
+    assert_eq!(ui.app.vol, 0);
+    assert!(ui.told().iter().any(|c| c[0] == "set_property" && c[2] == json!(0.0)), "silence is silence");
+}
+
+#[test]
+fn what_mpv_reports_is_shown_as_loudness_and_halving_it_is_ten_decibels() {
+    let mut ui = Ui::new();
+    ui.play_a_result();
+    ui.property("volume", json!(100.0));
+    assert_eq!(ui.app.vol, 100);
+    // mpv's 68 is what 50% sounds like: half as loud, -10 dB
+    ui.property("volume", json!(crate::loudness::to_engine(50.0)));
+    assert_eq!(ui.app.vol, 50);
+    assert!((crate::loudness::to_engine(50.0) - 68.0).abs() < 0.5, "{}", crate::loudness::to_engine(50.0));
+    assert!(ui.shows("vol 50"), "{}", ui.screen().join("\n"));
+}
+
 // ---------- what is remembered ----------
 #[test]
 fn likes_volume_and_the_session_are_kept() {
@@ -513,8 +610,8 @@ fn likes_volume_and_the_session_are_kept() {
     assert!(ui.app.db.liked_ids().contains("s1"));
     ui.ch('x');
     assert!(ui.app.db.disliked_ids().contains("s1") && !ui.app.db.liked_ids().contains("s1"));
-    ui.property("volume", json!(65.0));
-    assert_eq!(ui.app.db.get_setting("volume").as_deref(), Some("65"));
+    ui.property("volume", json!(65.0)); // mpv's own number: it sounds like 46% of the loudness
+    assert_eq!(ui.app.db.get_setting("loudness").as_deref(), Some("46"));
     ui.app.shutdown();
     let session: Value = serde_json::from_str(&ui.app.db.get_setting("session").unwrap()).unwrap();
     assert_eq!(session["queue"][0]["id"], "s1");
@@ -717,7 +814,7 @@ fn the_config_tab_shows_every_choice_and_explains_the_one_you_are_on() {
 fn the_eq_window_explains_the_bands_and_moves_them_with_sliders() {
     let mut ui = Ui::new();
     ui.size = (110, 34);
-    ui.ch('E');
+    ui.ch('A');
     assert!(ui.app.eq.open && ui.app.tab == Tab::Home);
     for part in ["EQ · Flat", "BUILT IN", "+12 ┤", "  0 ┼", "-12 ┤", "bass", "mids", "treble", "16k", "The music as it was mixed"] {
         assert!(ui.shows(part), "{part}\n{}", ui.screen().join("\n"));
@@ -808,7 +905,8 @@ fn open_album(ui: &mut Ui) {
     // a solid red cover, already loaded, so nothing is fetched
     ui.app.covers.insert("test://road".into(), Some(Arc::new(crate::cover::Got { b64: "AAAA".into(), rgb: [200, 30, 30], palette: vec![], image: vec![] })));
     ui.search("record");
-    ui.key(KeyCode::Right); // the Albums tab
+    ui.key(KeyCode::Right);
+    ui.key(KeyCode::Right); // the Albums tab (All, Songs, Albums)
     assert!(ui.shows("Long Road"));
     ui.key(KeyCode::Enter);
     ui.wait("the album page", |ui| ui.app.title.starts_with("Long Road"));
@@ -818,7 +916,8 @@ fn open_album(ui: &mut Ui) {
 fn an_album_of_one_song_shows_just_the_song() {
     let mut ui = Ui::new();
     ui.search("single");
-    ui.key(KeyCode::Right); // the Albums tab
+    ui.key(KeyCode::Right);
+    ui.key(KeyCode::Right); // the Albums tab (All, Songs, Albums)
     assert!(ui.shows("Just One"));
     ui.key(KeyCode::Enter);
     ui.wait("the album page", |ui| ui.app.title.starts_with("Just One"));
@@ -1319,7 +1418,7 @@ fn karaoke_letters_can_be_changed_and_are_remembered() {
 #[test]
 fn the_equalizer_switches_profiles_and_makes_your_own() {
     let mut ui = Ui::new();
-    ui.ch('E');
+    ui.ch('A');
     assert!(ui.shows("EQ · Flat") && ui.shows("Bass boost") && ui.shows("+ New profile"));
     ui.told();
     ui.key(KeyCode::Down); // Bass boost, heard at once
@@ -1346,7 +1445,7 @@ fn the_equalizer_switches_profiles_and_makes_your_own() {
     next.app.start();
     let told = next.told();
     assert!(told.contains(&json!(["af", "add", crate::eq::filter()])) && told.contains(&json!(["af-command", "eq", "gain", "7", "equalizer@b1"])));
-    next.ch('E');
+    next.ch('A');
     // reset: back to the profile it came from (none recorded: flat), after asking
     next.ch('r');
     next.key(KeyCode::Enter);
@@ -1371,6 +1470,55 @@ fn turning_the_visualizer_off_and_on_never_touches_the_audio_filters() {
         let told = ui.told();
         assert!(told.iter().all(|c| c[0] != "af"), "{told:?}");
     }
+}
+
+// the commands that put the measuring filter in or take it out
+fn viz_commands(told: &[Value]) -> Vec<String> {
+    told.iter()
+        .filter(|c| c[0] == "af" && c[2].as_str().is_some_and(|s| s.starts_with("@viz")))
+        .map(|c| c[1].as_str().unwrap_or("").to_string())
+        .collect()
+}
+
+#[test]
+fn the_measuring_filter_is_never_in_with_the_visualizer_off() {
+    let mut ui = Ui::with(|db| db.set_setting("wave", "off"));
+    assert!(!ui.app.measuring(), "off at the start: it costs a tenth of a core and nobody reads it");
+    ui.play_a_result();
+    assert!(!ui.app.measuring() && viz_commands(&ui.told()).is_empty());
+}
+
+#[test]
+fn the_measuring_filter_is_in_with_the_visualizer_on() {
+    let ui = Ui::new();
+    assert!(ui.app.measuring());
+}
+
+#[test]
+fn the_visualizer_changes_wait_for_the_next_song_so_the_music_never_stops() {
+    let mut ui = Ui::new();
+    ui.play_a_result();
+    ui.told();
+    ui.ch('W'); // off, in the middle of a song
+    assert!(viz_commands(&ui.told()).is_empty() && ui.app.measuring(), "a filter taken out in a song is heard");
+    ui.property("playlist-pos", json!(1)); // the next song
+    assert_eq!(viz_commands(&ui.told()), ["remove"]);
+    assert!(!ui.app.measuring());
+    ui.ch('W'); // on again, mid-song
+    assert!(viz_commands(&ui.told()).is_empty());
+    ui.property("playlist-pos", json!(2));
+    assert_eq!(viz_commands(&ui.told()), ["add"]);
+    ui.property("playlist-pos", json!(3));
+    assert!(viz_commands(&ui.told()).is_empty(), "nothing to change: nothing is sent");
+}
+
+#[test]
+fn the_visualizer_changes_at_once_when_nothing_plays() {
+    let mut ui = Ui::new();
+    ui.ch('W');
+    assert_eq!(viz_commands(&ui.told()), ["remove"]);
+    ui.ch('W');
+    assert_eq!(viz_commands(&ui.told()), ["add"]);
 }
 
 #[test]
@@ -1597,7 +1745,8 @@ fn a_whole_album_is_liked_from_its_page_and_seen_by_album() {
 fn an_album_row_is_liked_from_the_results_and_unliked_after_asking() {
     let mut ui = Ui::new();
     ui.search("record");
-    ui.key(KeyCode::Right); // the Albums tab
+    ui.key(KeyCode::Right);
+    ui.key(KeyCode::Right); // the Albums tab (All, Songs, Albums)
     ui.ch('l');
     ui.wait("the likes", |ui| ui.app.likes.len() == 3);
     assert_eq!(ui.app.tab, Tab::Search, "you stay where you were");
@@ -1642,7 +1791,8 @@ fn the_names_in_the_player_open_their_pages() {
 fn names_in_lists_open_their_pages_with_a_click() {
     let mut ui = Ui::new();
     ui.search("record");
-    ui.key(KeyCode::Right); // the Albums tab
+    ui.key(KeyCode::Right);
+    ui.key(KeyCode::Right); // the Albums tab (All, Songs, Albums)
     // the album's row: its artist, then (back) its name
     let on_row = |ui: &mut Ui, name: &str, what: &str| {
         let screen = ui.screen();
@@ -1673,15 +1823,19 @@ fn names_in_lists_open_their_pages_with_a_click() {
 }
 
 #[test]
-fn search_results_have_a_tab_for_each_kind_and_load_more() {
+fn search_results_have_all_and_a_tab_for_each_kind_and_load_more() {
     let mut ui = Ui::new();
     ui.search("record");
-    assert!(ui.shows("[Songs 3]") && ui.shows("Albums 1") && ui.shows("Artists 0") && ui.shows("Result One"), "{}", ui.screen().join("\n"));
+    assert!(ui.shows("[All 4]") && ui.shows("Songs 3") && ui.shows("Albums 1") && ui.shows("Artists 0"), "{}", ui.screen().join("\n"));
+    assert!(ui.shows("Result One") && ui.shows("Long Road") && ui.shows("Album · Band"), "All shows songs and albums together: {}", ui.screen().join("\n"));
+    ui.key(KeyCode::Right);
+    assert!(ui.shows("[Songs 3]") && ui.shows("Result One") && !ui.shows("Long Road"));
     ui.key(KeyCode::Right);
     assert!(ui.shows("[Albums 1]") && ui.shows("Long Road") && !ui.shows("Result One"));
     ui.key(KeyCode::Right);
     assert!(ui.shows("No artists found."));
-    ui.key(KeyCode::Right); // round to the songs
+    ui.key(KeyCode::Right); // round to All
+    assert!(ui.shows("[All 4]"));
     let (x, y) = ui.at("Albums 1");
     ui.click(x, y);
     assert!(ui.shows("[Albums 1]"), "a tab is clickable");
@@ -1692,13 +1846,15 @@ fn search_results_have_a_tab_for_each_kind_and_load_more() {
     // a long tab asks for its next page when you get near the end
     ui.search("many");
     ui.wait("the new results", |ui| ui.app.title.contains("many"));
-    assert!(ui.shows("[Songs 8+]"), "{}", ui.screen().join("\n"));
+    assert!(ui.shows("[All 8+]"), "{}", ui.screen().join("\n"));
     for _ in 0..4 {
         ui.key(KeyCode::Down);
     }
     ui.wait("the next page", |ui| ui.app.items.len() == 10);
-    assert!(ui.shows("[Songs 10]") && ui.shows("Later Two"));
+    assert!(ui.shows("[All 10]") && ui.shows("Later Two"));
     assert_eq!(ui.app.sel, 4, "the cursor stays");
+    ui.key(KeyCode::Right);
+    assert!(ui.shows("[Songs 10]") && ui.shows("Later Two"), "the songs tab got them too: {}", ui.screen().join("\n"));
 }
 
 #[test]
@@ -2410,7 +2566,8 @@ fn credits_and_a_link_to_share_for_a_song_and_an_album() {
     // an album: the credits of all its songs together, each name once
     ui.set_tab_home();
     ui.search("record");
-    ui.key(KeyCode::Right); // the Albums tab
+    ui.key(KeyCode::Right);
+    ui.key(KeyCode::Right); // the Albums tab (All, Songs, Albums)
     assert!(ui.shows("Long Road"), "{}", ui.screen().join("\n"));
     ui.ch('i');
     ui.wait("the album's credits", |ui| ui.app.credits.is_some());

@@ -12,9 +12,11 @@ mod i18n; //     the texts in other languages
 mod item; //     one row of any list (a song, an album, a header…)
 
 // Talking to the outside
+mod loudness; //  the volume as heard: percent of loudness, not mpv's own number
 mod mpv; //      the player, driven over its IPC socket
 mod ytdlp; //    yt-dlp: the audio of a song, why it failed, and whether it is out of date
 mod yt; //       YouTube Music without an account
+mod listen; //   which song is playing around you: microphone, recogniser, catalogue (its own layers)
 mod lyrics; //   lyrics from LRCLIB
 mod playlist; // importing a playlist from a pasted link
 mod cover; //    cover images: download, colours, kitty images and half blocks
@@ -28,6 +30,7 @@ mod db; //       the local SQLite log: songs, plays, likes, playlists, settings
 mod disk; //     the music folder: its files, their size, what to delete first
 mod config; //   the Config tab's settings
 mod eq; //       the equalizer: bands, profiles, the filter and its commands
+mod find; //     the search: one list, by the text and then by what you listen to and search
 mod recommend; // the taste model and the ranking of new songs
 mod mixes; //    radios and Discover mixes, built from candidates
 mod hooks; //    your own commands, run on likes, playlists, playback and downloads
@@ -115,8 +118,8 @@ fn ctl(action: &str) -> Result<(), String> {
         "play-pause" => serde_json::json!(["cycle", "pause"]),
         "next" => serde_json::json!(["playlist-next"]),
         "prev" => serde_json::json!(["playlist-prev"]),
-        "volume-up" => serde_json::json!(["add", "volume", 5]),
-        "volume-down" => serde_json::json!(["add", "volume", -5]),
+        "volume-up" | "volume-down" => serde_json::Value::Null, // worked out from the volume it has now
+
         // like (or take the like back from) what plays: the running rymus does it, so your hooks run too
         "like" => serde_json::json!(["script-message", "rymus-like"]),
         "status" => serde_json::json!(["get_property", "pause"]),
@@ -137,12 +140,26 @@ fn ctl(action: &str) -> Result<(), String> {
     };
     players.sort_by_key(|(at, p)| (std::cmp::Reverse(running(p)), std::cmp::Reverse(*at)));
     for (_, path) in players {
-        if let Ok((from, mut to)) = platform::connect(&path.to_string_lossy()) {
+        if let Ok((mut from, mut to)) = platform::connect(&path.to_string_lossy()) {
+            let command = if command.is_null() { volume_command(&mut from, &mut to, action == "volume-up")? } else { command };
             to.write_all(format!("{}\n", serde_json::json!({ "command": command, "request_id": 1 })).as_bytes()).map_err(|e| e.to_string())?;
             return if action == "status" { status(from) } else { Ok(()) };
         }
     }
     Err(tr!("rymus is not playing").into())
+}
+
+// The command that makes mpv five percent of loudness louder or quieter than it is now (loudness.rs): it asks first.
+fn volume_command(from: &mut platform::Input, to: &mut impl std::io::Write, up: bool) -> Result<serde_json::Value, String> {
+    to.write_all(format!("{}\n", serde_json::json!({ "command": ["get_property", "volume"], "request_id": 2 })).as_bytes()).map_err(|e| e.to_string())?;
+    let now = std::io::BufRead::lines(std::io::BufReader::new(from))
+        .map_while(Result::ok)
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(&line).ok())
+        .find(|v| v["request_id"] == 2)
+        .and_then(|v| v["data"].as_f64())
+        .ok_or_else(|| tr!("rymus is not playing").to_string())?;
+    let percent = loudness::step(loudness::from_engine(now).round() as i64, up);
+    Ok(serde_json::json!(["set_property", "volume", loudness::to_engine(percent as f64)]))
 }
 
 // One line for a status bar: "▶ Title — Artist" (⏸ when paused).
@@ -209,7 +226,11 @@ fn run() -> Result<(), String> {
     language();
     let database = db::Db::open(&path).map_err(|e| tr!("cannot open {a}: {e}", a = path.display(), e = e))?;
     trace("db open");
-    let volume = database.get_setting("volume").and_then(|v| v.parse().ok()).unwrap_or(100);
+    // what you last set, in percent of loudness; before that was kept, mpv's own number under "volume": the same sound
+    let volume: f64 = match database.get_setting("loudness").and_then(|v| v.parse::<f64>().ok()) {
+        Some(percent) => loudness::to_engine(percent),
+        None => database.get_setting("volume").and_then(|v| v.parse().ok()).unwrap_or(100.0),
+    };
     // a player left playing by `Q` is taken over; the note is read once, so two runs never share one
     let left = database.get_setting("detached").and_then(|s| app::Detached::read(&s));
     database.set_setting("detached", "");
@@ -239,7 +260,7 @@ fn run() -> Result<(), String> {
     });
 
 
-    let mut app = App::new(database, path, tx.clone(), player, feed, volume);
+    let mut app = App::new(database, path, tx.clone(), player, feed, loudness::from_engine(volume).round() as i64);
     trace("App::new");
     if let Some(left) = left {
         app.reattach(left);

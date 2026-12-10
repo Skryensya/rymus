@@ -42,11 +42,15 @@ mod search;
 mod extras;
 mod filter;
 mod library;
+mod listen;
+mod autolike;
 pub(crate) mod credits;
 pub use credits::Credits;
 pub(crate) mod downloads;
 pub use downloads::Downloads;
 pub use filter::Filter;
+pub use listen::Listening;
+pub use autolike::AutoLike;
 pub use extras::{Sleep, Undo};
 pub use search::{Found, KINDS};
 pub use equalizer::EqView;
@@ -545,6 +549,9 @@ pub struct App {
     result_lists: HashSet<u64>, // list_id of search results: playing there starts a radio
     found: Option<Found>,       // the last search, by tab
     sleep: Option<Sleep>,       // the sleep timer (z)
+    pub listening: Option<Listening>, // e: the panel that listens for a song
+    pub auto: Option<autolike::AutoLike>, // E: listening on its own, liking what it hears
+    paused_to_listen: bool,     // and rymus paused so as not to hear itself
     undo: Vec<Undo>,            // what u takes back
     pub filter: Option<Filter>, // f: the list narrowed
     palette: Option<String>,    // : what has been typed to find a command
@@ -573,6 +580,7 @@ pub struct App {
     pub dislikes: HashSet<String>,
 
     pub wave: bool,
+    viz_on: bool, // the measuring filter is in mpv (it is only while the visualizer is on)
     pub accent: Option<crate::ui::Rgb>, // a fixed accent color (Config); None takes it from the cover
     pub player_top: bool,
     pub viz_style: usize, // how the player's spectrum is drawn: dots, bars, line, mirror    // the dock above the lists instead of under them
@@ -633,11 +641,11 @@ impl App {
             home_left: vec![], home_right: vec![], home_titles: Default::default(), home_wide: true, home_focus: PaneId::Left, home_sel: [0, 0],
             liked: vec![], liked_by_album, sel: 0, search_sel: 0,
             stat_rows: vec![], timeline: Default::default(), hours: vec![], totals: [0; 3], stat_cat: 0, period: 0, stats_at: now, heard: 0.0, raw_pos: None, play_dur: 0.0,
-            endless: false, generation: 0, filling: None, removed: HashSet::new(), result_lists: HashSet::new(), found: None, sleep: None, undo: vec![], filter: None, palette: None, played: vec![], library: vec![], releases: 0, downloads: Downloads::default(),
+            endless: false, generation: 0, filling: None, removed: HashSet::new(), result_lists: HashSet::new(), found: None, sleep: None, listening: None, auto: None, paused_to_listen: false, undo: vec![], filter: None, palette: None, played: vec![], library: vec![], releases: 0, downloads: Downloads::default(),
             naming: None, playlists: vec![], playlists_sel: 0, playlist_views: HashMap::new(), importing: false,
             queue: vec![], pos: -1, paused: false, sounding: None, repeat: Repeat::Off, loading: false, time: 0, dur: 0.0, vol, play_id: None,
             direct: HashSet::new(), streams: HashMap::new(), resolving: HashSet::new(), retried: HashSet::new(), entry: None, replaced: None, settled: false, swaps: vec![], session, likes, dislikes,
-            wave, accent: None, player_top: false, viz_style: 0, fade: 0.0, tail: None, fading: None, crossing: false, faded: false, format: config::format("best"), settings: vec![], apos: None, resumed: now, reloaded: false, config_menu: true, levels: Default::default(), bands: [0.0; BANDS], energy: 0.0, trip_on: false, trip: Show::default(), trip_lyrics, trip_t: 0.0, trip_at: now,
+            wave, viz_on: false, accent: None, player_top: false, viz_style: 0, fade: 0.0, tail: None, fading: None, crossing: false, faded: false, format: config::format("best"), settings: vec![], apos: None, resumed: now, reloaded: false, config_menu: true, levels: Default::default(), bands: [0.0; BANDS], energy: 0.0, trip_on: false, trip: Show::default(), trip_lyrics, trip_t: 0.0, trip_at: now,
             covers: HashMap::new(), rasters: HashMap::new(), kitty: cover::supported(), shown: String::new(), shown_head: String::new(), want: String::new(), want_at: now,
             redraw_at: None, theme: Default::default(), lyric_cache: HashMap::new(),
             mq: Default::default(), geo: Default::default(), drag: false, last_click: None, last_seek: now, last_wheel: now,
@@ -665,6 +673,10 @@ impl App {
         self.next_id
     }
 
+    // Is the visualizer's measuring filter in mpv? (Only while the visualizer is on.)
+    pub fn measuring(&self) -> bool {
+        self.viz_on
+    }
     pub fn now(&self) -> Option<&Item> {
         usize::try_from(self.pos).ok().and_then(|p| self.queue.get(p))
     }

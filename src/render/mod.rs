@@ -23,6 +23,7 @@ mod eq;
 mod config;
 mod viewer;
 mod panels;
+mod listen;
 mod downloads;
 use help::help_rows;
 pub use help::HELP;
@@ -242,7 +243,14 @@ impl App {
             rows
         };
         // the panels over the lists (keys, what's new, credits) scroll as one page
-        let body: Vec<String> = if self.help {
+        let body: Vec<String> = if let Some(listening) = &self.listening {
+            let title = if listening.failed.is_some() { tr!("What song is this? · e tries again · Esc closes") } else { tr!("What song is this? · Esc cancels") };
+            frame(title, a, &listen::rows(listening, iw, l, a), w, a)
+        } else if let Some(auto) = self.auto.as_ref().filter(|a| a.shown) {
+            let title = tr!("Auto-like · E stops · Esc hides it, still listening");
+            let playing = self.pos >= 0 && !self.paused;
+            frame(title, a, &listen::auto_rows(auto, playing, iw, l, a), w, a)
+        } else if self.help {
             let (rows, more) = self.scrolled(help_rows(iw, a), l);
             frame(&tr!("Keys{more} · any other key closes", more = more), a, &blank_to(rows), w, a)
         } else if let Some((tag, lines)) = self.news.clone() {

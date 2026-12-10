@@ -11,10 +11,10 @@ pub struct Filter {
 }
 
 // What each command is called, and the key that does it.
-const COMMANDS: [(&str, char); 26] = [
-    ("Play / pause", ' '), ("Next song", 'n'), ("Previous song", 'p'), ("Search", '/'), ("Filter this list", 'f'), ("Like", 'l'), ("Dislike", 'x'),
+const COMMANDS: [(&str, char); 28] = [
+    ("Play / pause", ' '), ("Next song", 'n'), ("Previous song", 'p'), ("Search", '/'), ("What song is playing?", 'e'), ("Auto-like what is playing around you", 'E'), ("Filter this list", 'f'), ("Like", 'l'), ("Dislike", 'x'),
     ("Add to queue", 'a'), ("Save to a playlist", 's'), ("Radio from this song", 'R'), ("Discover", 'D'), ("Lyrics", 'y'), ("Karaoke", 'Y'),
-    ("Big player", 'v'), ("Trip visualizer", 'V'), ("Equalizer", 'E'), ("Repeat: queue, song, off", 'r'), ("Sleep timer", 'z'), ("Download this song", 'b'), ("Follow this artist", 'F'), ("Undo", 'u'),
+    ("Big player", 'v'), ("Trip visualizer", 'V'), ("Equalizer", 'A'), ("Repeat: queue, song, off", 'r'), ("Sleep timer", 'z'), ("Download this song", 'b'), ("Follow this artist", 'F'), ("Undo", 'u'),
     ("Album of what plays", 'o'), ("Artist of what plays", 'O'), ("Visualizer on / off", 'w'), ("All the keys", '?'), ("Quit, music stays", 'Q'),
 ];
 pub const PALETTE: &str = "commands";

@@ -12,6 +12,16 @@ impl App {
         if (self.eq.open || self.downloads.open) && self.menu.is_none() && !self.typing && !self.lyrics && !self.full {
             return vec![("esc", tr!("back / close")), ("space", tr!("play / pause")), ("+ -", "volume")];
         }
+        if let Some(l) = &self.listening {
+            return if l.failed.is_some() { vec![("e", tr!("try again")), ("esc", "close")] } else { vec![("esc", "cancel")] };
+        }
+        if let Some(auto) = self.auto.as_ref().filter(|a| a.shown) {
+            let mut v = vec![("E", tr!("stop auto-like")), ("esc", tr!("hide"))];
+            if auto.playlist_name().is_some() {
+                v.push(("⏎", tr!("open the playlist")));
+            }
+            return v;
+        }
         let pause = if self.paused { "resume" } else { "pause" };
         if self.menu.is_some() {
             return vec![("↑↓", "move"), ("⏎", "run"), ("esc", "close")];
@@ -80,7 +90,7 @@ impl App {
             k.push(("←→", tr!("by album")));
         }
         if self.results().is_some() {
-            k.push(("←→", "songs/albums/artists"));
+            k.push(("←→", "all/songs/albums/artists"));
         }
         if self.tab == Tab::Search {
             k.push(("esc", "back"));
@@ -98,6 +108,9 @@ impl App {
             k.push(("m", "menu"));
         }
         k.extend([("v", "player"), ("q", "quit")]);
+        if self.auto_label().is_some() {
+            k.insert(0, ("E", tr!("auto-like panel")));
+        }
         k
     }
 }
@@ -109,8 +122,8 @@ pub const HELP: [Section; 7] = [
     ("Move", &[("↑ ↓", "move"), ("⏎ ⇧space", "open / play"), ("esc", "back, then Home"), ("tab", "next section"), ("← →", "Home column")]),
     ("Song", &[("a", "add to queue"), ("m", "play next, more…"), ("l", "like song or album"), ("x", "dislike"), ("s", "save to playlist"), ("R", "radio"), ("o  O", "playing: album, artist"), ("i", "credits, share link"), ("F", "follow artist"), ("b", "download"), ("B", "downloads and your music")]),
     ("Queue & playlists", &[("d", "remove / delete"), ("J  K", "move in queue"), ("c", "clear the queue"), ("m", "rename, play")]),
-    ("Search", &[("/", "search"), ("f", "filter this list"), (":", "any command"), ("← →", "result tabs"), ("↑ ↓", "past searches"), ("⌥⌫", "erase word"), ("ctrl U", "erase all"), ("paste link", "import playlist")]),
-    ("Views", &[("v", "full player"), ("V", "trip · [ ] scene · . hold"), ("y", "lyrics"), ("Y", "karaoke · f letters"), ("w", "visualizer style"), ("W", "visualizer on / off"), ("E", "equalizer")]),
+    ("Search", &[("/", "search"), ("e", "what song is this?"), ("E", "auto-like what plays"), ("f", "filter this list"), (":", "any command"), ("← →", "result tabs"), ("↑ ↓", "past searches"), ("⌥⌫", "erase word"), ("ctrl U", "erase all"), ("paste link", "import playlist")]),
+    ("Views", &[("v", "full player"), ("V", "trip · [ ] scene · . hold"), ("y", "lyrics"), ("Y", "karaoke · f letters"), ("w", "visualizer style"), ("W", "visualizer on / off"), ("A", "equalizer")]),
     ("More", &[("D", "discover"), ("z", "sleep timer"), ("u", "undo"), ("← → t", "Stats, Liked views"), ("q", "quit"), ("Q", "quit, music stays"), ("ctrl R", "restart")]),
 ];
 const MOUSE: &str = "mouse: click · double-click plays · right-click menu · drag the bar to seek · shift-click a cover to see it big";

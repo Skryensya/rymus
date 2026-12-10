@@ -91,7 +91,7 @@ pub fn rows(db: &Db) -> Vec<Item> {
         }
         if s.key == "channels" {
             let title = tr!("Equalizer: {a}…", a = crate::i18n::any(&db.get_setting("eq").unwrap_or_else(|| "Flat".into())));
-            let hint = tr!("ten bands, ready made profiles and your own (also E from anywhere)");
+            let hint = tr!("ten bands, ready made profiles and your own (also A from anywhere)");
             rows.push(Item { kind: Kind::Button, id: "eq".into(), title, detail: Some(hint.into()), ..Default::default() });
         }
     }

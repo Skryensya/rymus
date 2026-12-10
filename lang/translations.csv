@@ -230,7 +230,7 @@ Yesterday,Ayer
 "keep songs as files, read your own music, see the room it takes and free some (also B from anywhere)","guarda canciones como archivos, lee tu propia música, mira cuánto ocupa y libera espacio (también B desde cualquier parte)"
 Downloads and your music: {folder}…,Descargas y tu música: {folder}…
 Equalizer: {a}…,Ecualizador: {a}…
-"ten bands, ready made profiles and your own (also E from anywhere)","diez bandas, perfiles listos y los tuyos (también E desde cualquier parte)"
+"ten bands, ready made profiles and your own (also A from anywhere)","diez bandas, perfiles listos y los tuyos (también A desde cualquier parte)"
 Export your data…,Exportar tus datos…
 "everything (likes, playlists, history, settings) as CSV files in a new folder: open them in any spreadsheet, keep them, or take them to another computer","todo (me gusta, playlists, historial, ajustes) como archivos CSV en una carpeta nueva: ábrelos en cualquier hoja de cálculo, guárdalos o llévalos a otro computador"
 Import data…,Importar datos…
@@ -758,3 +758,45 @@ Playing {title} · {artist},Reproduciendo {title} · {artist}
 "✓ Exported {summary} · to {to}","✓ Exportado {summary} · en {to}"
 "Not a rymus export, nothing changed: {e}","No es una exportación de rymus, no cambió nada: {e}"
 "✓ Imported, now {summary} · from {from}","✓ Importado, ahora {summary} · desde {from}"
+Album,Álbum
+All,Todo
+Nothing found.,No se encontró nada.
+Listening failed: {e},No se pudo escuchar: {e}
+"It is {name}, but it is not on YouTube Music","Es {name}, pero no está en YouTube Music"
+Heard: {name},Escuché: {name}
+⏎ plays it · l likes · s saves to a playlist · b downloads,⏎ reproduce · l me gusta · s guarda en una lista · b descarga
+ffmpeg is needed to use the microphone,hace falta ffmpeg para usar el micrófono
+the microphone could not be opened,no se pudo abrir el micrófono
+the microphone gives only silence: allow it for your terminal in System Settings,el micrófono solo da silencio: permítelo para tu terminal en Ajustes del Sistema
+What song is playing?,¿Qué canción está sonando?
+what song is this?,¿qué canción es?
+What song is this? · Esc cancels,¿Qué canción es? · Esc cancela
+What song is this? · e tries again · Esc closes,¿Qué canción es? · e reintenta · Esc cierra
+try again,reintentar
+No song recognised,No reconocí ninguna canción
+Opening the microphone…,Abriendo el micrófono…
+Let the music play near the computer,Deja sonar la música cerca del computador
+Hardly any sound: turn it up or get closer,Casi no se oye: sube el volumen o acércate
+"Turn the music up or get closer, then press e","Sube la música o acércate, y presiona e"
+Listening…,Escuchando…
+Searching for a match…,Buscando coincidencias…
+"Hmm, still listening…","Mmm, sigo escuchando…"
+One last try…,Un último intento…
+Got it! Looking for it on YouTube Music…,¡La tengo! Buscándola en YouTube Music…
+Auto-like off. {why},Auto-like apagado. {why}
+● auto-like listening · {n},● auto-like escuchando · {n}
+auto-like on · {n},auto-like activo · {n}
+stop auto-like,apagar auto-like
+auto-like what plays,like automático
+Auto-like what is playing around you,Dar like a lo que suena alrededor
+Auto-like off · {n} songs in the playlist {name},Auto-like apagado · {n} canciones en la playlist {name}
+Auto-like off · no new songs,Auto-like apagado · sin canciones nuevas
+"Auto-like · E stops · Esc hides it, still listening",Auto-like · E detiene · Esc lo oculta y sigue escuchando
+hide,ocultar
+open the playlist,abrir la playlist
+auto-like panel,panel de auto-like
+Waiting while rymus plays,Esperando mientras rymus reproduce
+Listening again in {s} s,Vuelvo a escuchar en {s} s
+Last song heard,Última canción reconocida
+No song recognised yet,Aún no reconozco ninguna canción
+{n} liked · playlist {name},{n} con me gusta · playlist {name}

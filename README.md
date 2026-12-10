@@ -4,7 +4,7 @@
 
 I wrote it to listen from the terminal I already live in, and it is built around how I listen. It is public in case it is useful to someone else, but it is not a product: there is no roadmap, no support promise, and things move around.
 
-![rymus: a search in tabs, an artist's page, a song playing, the big player](docs/tour.gif)
+![rymus: a search, an artist's page, a song playing, the big player](docs/tour.gif)
 
 ## What it does
 
@@ -18,8 +18,13 @@ I wrote it to listen from the terminal I already live in, and it is built around
 
 ## What it looks like
 
-### Search, artists and albums
-Results come in tabs (songs, albums, artists), ordered by how well they match what you typed. An album page has its songs on the left and the cover on the right; ▶ Play album plays it in order, ⤮ Shuffle in any order.
+### Search
+The **All** tab has songs, albums and artists in one list, with the best answer first; **Songs**, **Albums** and **Artists** keep each kind apart (`←` `→`, or click). Between answers that fit the input about equally, the artists you play and the things you searched before come first; typing the start of one of them ("rad" for the "radiohead" you play) brings it up even when YouTube Music answers with something more popular.
+
+![One search: an artist first, then their songs and albums, the tabs, and a short input completed by who you listen to](docs/search.gif)
+
+### Artists and albums
+Search shows everything in one list, or songs, albums and artists apart in tabs, ordered by how well each answers what you typed and then by who you listen to. An album page has its songs on the left and the cover on the right; ▶ Play album plays it in order, ⤮ Shuffle in any order.
 
 ![An album page with Play album and Shuffle](docs/album.gif)
 
@@ -133,6 +138,8 @@ Almost always it is an old `yt-dlp`: YouTube changes every few weeks and yt-dlp 
 | `F` | follow an artist |
 | `b` `B` | download, the Downloads window |
 | `D` | Discover |
+| `e` | what song is playing around you |
+| `E` | auto-like: keep listening and like every song heard |
 | **Views** | |
 | `/` | search (`← →` move the cursor, `⌥← ⌥→` by the word, `Home End` to the ends; `⌥⌫` erases a word, `Ctrl U` everything before the cursor). Fields that ask for a folder (downloads, export, import) suggest folders in gray as fish does: `Tab` or `→` takes it, `↑ ↓` show the others |
 | `f` · `:` | filter this list · any command by name |
@@ -140,7 +147,7 @@ Almost always it is an old `yt-dlp`: YouTube changes every few weeks and yt-dlp 
 | `v` | full player with the big cover |
 | `V` | trip, a full-screen visualizer · `[` `]` scene · `.` hold · `y` lyrics |
 | `w` `W` | next visualizer style (dots, bars, line, mirror) · visualizer on or off |
-| `E` | equalizer |
+| `A` | equalizer |
 | `u` | undo the last removal |
 | `?` | all keys |
 | `q` / `Q` | quit / quit and leave the music playing |
@@ -151,9 +158,16 @@ Almost always it is an old `yt-dlp`: YouTube changes every few weeks and yt-dlp 
 ## Using it
 
 ### Search
-Results come in three tabs, **Songs**, **Albums** and **Artists** (`←` `→`, or click), and more load as you reach the end of a tab. They are ordered by how well they answer what you typed, not by plays: the title or name you wrote first, then longer ones, with remixes, live versions and covers last unless you ask for them. Playing a song from the results plays it and then songs like it.
+Results come in four tabs, **All** (songs, albums and artists together; an album row says *Album*), **Songs**, **Albums** and **Artists** (`←` `→`, or click), and more load as you reach the end of a tab. In every tab they are ordered the same way. They are ordered by how well they answer what you typed: an artist you named comes before their songs, a song you named by its title before the artist's other songs, longer titles after, and remixes, live versions and covers last unless you ask for them. Then the personal part, which only decides between near equals and never beats a better match of the text: artists you have listened to recently count (the same taste model that builds Discover, so plays from the same time of day and recent weeks weigh more), and so do your recent searches. When what you type is the start of an artist you play or searched ("rad"), that artist is looked up too, so it can come first. Songs you have played or liked count too: "haunted" brings up the one by the artist you play before the many songs with that name, even if YouTube Music did not list it. Playing a song from the results plays it and then songs like it. The history is read from the same local log as Home and Stats and is not sent anywhere; the one thing that goes out is the name of that completed artist, looked up on YouTube Music as a search of yours would be.
 
 An **album page** has the songs on the left and the cover on the right, with the album's details under it. An **artist page** shows their popular songs and albums; *✦ This is …* puts together their most played songs.
+
+### What song is this?
+`e` listens through the microphone and says which song is playing around you, usually in a few seconds (rymus pauses meanwhile). A button beats with the sound it is picking up, with waves going out from it. It is then on screen as found on YouTube Music: `Enter` plays it, `l` likes it, `s` saves it to a playlist, `b` downloads it. `Esc` cancels.
+
+The first time, macOS asks to let your terminal use the microphone. On a Mac it uses the built-in one, even with headphones connected; `RYMUS_MIC` picks another. It hears the room, so music that only sounds in your headphones cannot be recognised.
+
+**Auto-like** (`E`) leaves it listening on its own: it listens for a few seconds, then rests until the song it heard is about to be over (two and a half minutes at most, one minute when it cannot tell), and each new song it recognises gets a like, so it shows up in **Liked**. It only likes a song when YouTube Music has that very one, never one you disliked, and rymus pauses (it waits while rymus plays). Those songs also go into a new playlist, *Auto-like* with the date and time. Its panel shows the last song heard: `Enter` opens the playlist, `Esc` hides the panel while it keeps listening, `E` brings it back, and `E` there stops.
 
 ### Home, Liked and Library
 **Home** has two columns. *Listen*: resume where you left off, Discover, what plays next and what you played recently. *Library*: your playlists, your top artists this month and your recent searches. On a narrow screen it is one column, each section keeping its name in sight.
@@ -185,10 +199,11 @@ In that panel `s` copies the YouTube Music link to the clipboard; the row's menu
 **Stats** ranks your songs, artists and albums by minutes listened over the last week, month or year (`t`), with a chart of each day and of the hours you listen at when the screen has room. **History** lists what you heard, by day.
 
 ### Sound
+- **Volume** is a percent of how loud it *sounds*: 50% is half as loud as 100%, 25% a quarter, which is 10 dB less for each halving (the way hearing works), so `+` `-` change it by the same amount to the ear everywhere on the scale. mpv's own volume number is not that (it is the cube of the amplitude, so its first half is nearly silent); rymus gives mpv the number that sounds right. It tops out at 100%, with no amplification. `rymus ctl volume-up` and `volume-down` move it the same 5%. A volume saved by an earlier version sounds the same as it did.
 - **Crossfade** (Config → Sound): the end of each song plays over the start of the next, one fading out as the other fades in, for 2 to 12 s. A song you pick yourself starts at once.
 - **Even out loudness**: quiet and loud songs play at a similar level.
 - **Channels**: stereo, or mono (left and right mixed, the same on both sides), switched without a gap.
-- **Equalizer** (`E` from anywhere, or Config → Sound): a window over whatever you are looking at. On the left the built-in profiles (Flat, Bass boost, Vocal, Rock and more) and yours; moving through them changes the sound at once, and each says what it does. On the right a slider per band on a ±12 dB scale. `→` goes onto the sliders: `←` `→` band, and on a profile of yours `↑` `↓` gain and `0` back to 0 dB. `n` makes a profile of yours from what you hear, `r` resets it to the one it came from, `d` deletes it. Boosts lower the overall level by as much, so they never distort.
+- **Equalizer** (`A` from anywhere, or Config → Sound): a window over whatever you are looking at. On the left the built-in profiles (Flat, Bass boost, Vocal, Rock and more) and yours; moving through them changes the sound at once, and each says what it does. On the right a slider per band on a ±12 dB scale. `→` goes onto the sliders: `←` `→` band, and on a profile of yours `↑` `↓` gain and `0` back to 0 dB. `n` makes a profile of yours from what you hear, `r` resets it to the one it came from, `d` deletes it. Boosts lower the overall level by as much, so they never distort.
 
 ### Config
 Settings are in five sections. Everything is kept for next time.
@@ -200,6 +215,9 @@ Settings are in five sections. Everything is kept for next time.
 | **Screen** | Pixel art covers (blocks even where the terminal shows images) · Visualizer · Visualizer style |
 | **Downloads** | Keep offline · File format · Your own music · Downloads and your music… |
 | **General** | Language · Check for updates · Update · Export your data… · Import data… · Delete all my data… |
+
+### Battery and CPU
+The visualizer is the one expensive thing: it measures 32 bands of the sound inside mpv, about a tenth of a core while it is on (mpv uses about 1% with it off). So its measuring filter is only in while the visualizer is on, and turning it on or off waits for the next song, because putting a filter in the player or taking it out stops the music for a moment. With it off, rymus and mpv together stay near 2% of a core. `W`, or Config → Screen → Visualizer, turns it off.
 
 ### Offline and your own music
 `b` downloads the highlighted song (every song, from an album's Play and Shuffle buttons), or what plays; `m` → *Download* does the same. A downloaded song is marked `↓` and plays from its file, with or without network; `m` → *Delete download* removes it.
@@ -292,6 +310,7 @@ Likes, history, playlists and settings stay in `~/.rymus/rymus.db` (`YM_DB` poin
 
 The services used receive only what a request needs:
 
+- **Shazam**: when you press `e`, a fingerprint of what the microphone heard (not the recording)
 - **YouTube Music**: your searches and the songs you play, ask credits for or ask recommendations for
 - **Spotify**: the id of a playlist or song you paste
 - **Deezer / Apple Music**: the song link you paste
@@ -351,6 +370,7 @@ src/
 │   ├── viewer.rs        a cover, big
 │   └── images.rs        real images through the kitty protocol
 ├── item.rs          one row of any list
+├── listen/          what song is playing around you, in layers: domain, application, infrastructure
 ├── mpv.rs · yt.rs · lyrics.rs · playlist.rs · cover.rs · output.rs · platform.rs · update.rs    the outside world
 ├── db.rs · csv.rs · disk.rs · config.rs · eq.rs · recommend.rs · mixes.rs · hooks.rs            your data and taste
 ├── ui.rs · theme.rs · home.rs · charts.rs · bigtext.rs · viz.rs · scenes.rs · trip.rs           the look

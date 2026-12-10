@@ -104,6 +104,10 @@ fn video_id(item: &Value) -> String {
         direct
     }
 }
+// "4:09" or "1:02:03" in seconds.
+fn clock_seconds(clock: &str) -> Option<u64> {
+    clock.split(':').try_fold(0, |total, part| Some(total * 60 + part.parse::<u64>().ok()?))
+}
 fn list_items(v: &Value) -> Vec<&Value> {
     all(v, "musicResponsiveListItemRenderer")
 }
@@ -169,29 +173,54 @@ fn relevance(query: &str, title: &str, by: &str) -> (usize, u8, u8) {
     (missing, closeness, u8::from(variant))
 }
 
+// The name of an artist, for comparing: "The" aside.
+fn artist_words(s: &str) -> Vec<String> {
+    let mut w = words(s);
+    if w.len() > 1 && w[0] == "the" {
+        w.remove(0);
+    }
+    w
+}
+
+// How an artist's name answers what was typed, closest first: as typed (0), starting with it (1), holding its words (2).
+fn artist_rank(query: &str, name: &str) -> u8 {
+    let (q, n) = (artist_words(query), artist_words(name));
+    if n == q {
+        0
+    } else if n.join(" ").starts_with(&q.join(" ")) {
+        1
+    } else if q.iter().all(|w| n.iter().any(|x| x.starts_with(w.as_str()))) {
+        2
+    } else {
+        3
+    }
+}
+
+// How well one result answers what was typed, from 0 to 1, whatever it is (a song, an album or an artist), so that
+// the three can share one list. Who you listen to is not counted here: that is find.rs.
+pub fn fit(it: &Item, query: &str) -> f64 {
+    match it.kind {
+        Kind::Artist => [1.0, 0.8, 0.55, 0.15][artist_rank(query, &it.title) as usize],
+        _ => {
+            let by = if it.kind == Kind::Album { it.author.as_str() } else { it.artist.as_str() };
+            let (missing, closeness, variant) = relevance(query, &it.title, by);
+            // what was typed names only the artist: their own row answers it better than their songs and albums do
+            let (q, who) = (words(query), words(by));
+            let artist_only = !q.is_empty() && q.iter().all(|w| who.iter().any(|x| x.starts_with(w.as_str())));
+            let base = match (missing, artist_only) {
+                (0, true) => 0.7,
+                (0, false) => [0.9, 0.7, 0.5][closeness as usize],
+                _ => 0.35 / (1 + missing) as f64,
+            };
+            base - 0.2 * f64::from(variant)
+        }
+    }
+}
+
 // The artist named as typed, then names that start with it, then names that hold its words ("the" aside).
 pub fn ranked_artists(v: &Value, query: &str) -> Vec<Item> {
-    let name = |s: &str| {
-        let mut w = words(s);
-        if w.len() > 1 && w[0] == "the" {
-            w.remove(0);
-        }
-        w
-    };
-    let q = name(query);
     let mut rows: Vec<Item> = list_items(v).into_iter().map(parse_artist_row).filter(|a| !a.id.is_empty()).collect();
-    rows.sort_by_cached_key(|a| {
-        let n = name(&a.title);
-        if n == q {
-            0
-        } else if n.join(" ").starts_with(&q.join(" ")) {
-            1
-        } else if q.iter().all(|w| n.iter().any(|x| x.starts_with(w.as_str()))) {
-            2
-        } else {
-            3
-        }
-    });
+    rows.sort_by_cached_key(|a| artist_rank(query, &a.title));
     rows
 }
 
@@ -534,6 +563,12 @@ impl Yt {
         let page = self.call("next", json!({"videoId": video, "isAudioOnly": true}))?;
         panel(&page, true).into_iter().find(|t| t.id == video).ok_or_else(|| tr!("YouTube has no song with this link").into())
     }
+    // How many seconds a song lasts.
+    pub fn length(&self, video: &str) -> Option<u64> {
+        let page = self.call("next", json!({"videoId": video, "isAudioOnly": true})).ok()?;
+        let entry = all(&page, "playlistPanelVideoRenderer").into_iter().find(|e| e["videoId"] == video)?;
+        clock_seconds(&text(&entry["lengthText"]))
+    }
     pub fn radio(&self, video: &str) -> Result<Vec<Item>, String> {
         let body = json!({"videoId": video, "playlistId": format!("RDAMVM{video}"), "isAudioOnly": true});
         Ok(parse_radio(&self.call("next", body)?))
@@ -607,6 +642,11 @@ mod fake {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_length_is_read_as_seconds() {
+        assert_eq!((clock_seconds("4:09"), clock_seconds("1:02:03"), clock_seconds("")), (Some(249), Some(3723), None));
+    }
 
     #[test]
     fn shelf_titles_and_radio_wrappers() {

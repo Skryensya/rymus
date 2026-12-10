@@ -1,4 +1,4 @@
-# The first impression: a search in tabs, an artist's page, play a song, the big player.
+# The first impression: a search in one list, an artist's page, play a song, the big player.
 Output docs/tour.gif
 Source tapes/style.tape
 
@@ -15,10 +15,9 @@ Type "daft punk"
 Sleep 500ms
 Enter
 Sleep 2.5s
-# the songs tab, then ← to the artists
-Left
+# the artist you typed comes first, before their songs and albums
 Sleep 1.5s
-# the first artist found (its picture loads while hidden)
+# open it (its picture loads while hidden)
 Enter
 Sleep 1.5s
 Hide

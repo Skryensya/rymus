@@ -166,6 +166,10 @@ impl App {
             Some(sleep) => format!("{title} · {sleep}"),
             None => title.to_string(),
         };
+        let title = match self.auto_label() {
+            Some(auto) => format!("{title} · {auto}"),
+            None => title,
+        };
         (frame(&title, txt(), &inner, w, gray()), geo)
     }
 

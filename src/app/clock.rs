@@ -7,6 +7,11 @@ impl App {
     pub fn tick(&mut self) -> bool {
         let now = Instant::now();
         let mut need = !self.busy.is_empty() || self.loading;
+        // the listening panel's waves move about fifteen times a second: smooth enough, less than every tick
+        if let Some(l) = self.listening.as_mut().filter(|l| l.failed.is_none() && now.duration_since(l.drawn) >= Duration::from_millis(66)) {
+            l.drawn = now;
+            need = true;
+        }
         let playing = self.pos >= 0 && !self.paused && !self.loading;
         if self.note_until.is_some_and(|t| now >= t) {
             self.note_until = None;
@@ -15,6 +20,8 @@ impl App {
         }
         need |= self.theme.step();
         need |= self.sleep_tick();
+        need |= self.auto_tick();
+        need |= self.auto_redraw();
         if self.redraw_at.is_some_and(|t| now >= t) {
             self.redraw_at = None;
             need = true;

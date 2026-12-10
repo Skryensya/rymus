@@ -21,7 +21,7 @@ pub struct Mpv {
 
 impl Mpv {
     // Returns the player and its measurements, which must always be drained or the audio filter blocks.
-    pub fn spawn(volume: i64) -> std::io::Result<(Mpv, Input)> {
+    pub fn spawn(volume: f64) -> std::io::Result<(Mpv, Input)> {
         let (path, viz) = platform::player_paths();
         let measurements = platform::make_viz(&viz)?;
         let mut cmd = Command::new("mpv");
@@ -30,7 +30,7 @@ impl Mpv {
             // open the next entry early and buffer its first seconds
             .args(["--prefetch-playlist=yes", "--demuxer-readahead-secs=30"])
             .arg(AUDIO_BUFFER)
-            .arg(format!("--volume={volume}"));
+            .arg(format!("--volume={volume:.3}"));
         if let Ok(extra) = std::env::var("YM_MPV_ARGS") {
             cmd.args(extra.split_whitespace()); // e.g. YM_MPV_ARGS=--ao=null for silent runs
         }
@@ -45,7 +45,7 @@ impl Mpv {
     // The crossfade's other half: a short-lived mpv that waits, paused on `from`, to play the end of a song fading out
     // while the main one starts the next. `filters` sound it like the main one ("lavfi=[...]," each). Not detached:
     // it goes when rymus does.
-    pub fn tail(url: &str, format: &str, from: f64, secs: f64, volume: i64, filters: &str) -> std::io::Result<Mpv> {
+    pub fn tail(url: &str, format: &str, from: f64, secs: f64, volume: f64, filters: &str) -> std::io::Result<Mpv> {
         if cfg!(test) {
             return Ok(Mpv { child: None, writer: Some(Box::new(std::io::sink())), reader: None, path: String::new(), viz: String::new(), pending: vec![] });
         }
@@ -60,7 +60,7 @@ impl Mpv {
             .arg(AUDIO_BUFFER)
             .arg(format!("--start={from:.2}"))
             .arg(format!("--length={:.2}", secs + 0.5))
-            .arg(format!("--volume={volume}"))
+            .arg(format!("--volume={volume:.3}"))
             .arg(format!("--af={filters}lavfi=[afade=t=out:st={from:.2}:d={secs}]"));
         if let Ok(extra) = std::env::var("YM_MPV_ARGS") {
             cmd.args(extra.split_whitespace());

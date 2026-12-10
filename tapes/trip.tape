@@ -7,13 +7,10 @@ Type "tapes/demo.sh"
 Enter
 Sleep 3s
 Type "/"
-Type "daft punk"
+Type "around the world daft punk"
 Enter
 Sleep 4s
-Enter
-Sleep 4s
-Down 4
-# Around the World
+# the song is the first result
 Enter
 Sleep 8s
 Show

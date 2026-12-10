@@ -3,6 +3,14 @@ use crate::i18n::tr;
 use super::*;
 
 impl App {
+    // + and -: five percent of loudness louder or quieter (loudness.rs). What is shown moves at once, so keys pressed
+    // faster than mpv answers still add up.
+    pub(super) fn step_volume(&mut self, up: bool) {
+        let to = crate::loudness::step(self.vol, up);
+        self.vol = to;
+        self.cmd(json!(["set_property", "volume", crate::loudness::to_engine(to as f64)]));
+    }
+
     pub(super) fn cmd(&mut self, command: Value) {
         let filters = command[0] == "af";
         self.mpv.cmd(command);
@@ -10,8 +18,10 @@ impl App {
             self.sync_eq(); // in case mpv rebuilt the equalizer flat
         }
     }
-    // The measuring filter stays in whether the wave shows or not: putting a filter in or taking it out stops the
-    // song for a moment. Adding it again when it is there already changes nothing. Off only hides the drawing.
+    // The measuring filter is the most expensive thing in the player (it measures 33 channels every frame: about a tenth of
+    // a core, with mpv's whole load at 1% without it), so it is in only while the visualizer is on. But putting a filter in
+    // or taking it out stops the song for a moment: a change made while a song plays waits for the next one, which starts
+    // anyway. Adding it when it is there already changes nothing.
     // Off → the whole queue → this song → off.
     pub(super) fn cycle_repeat(&mut self) {
         let (next, all, one, note) = match self.repeat {
@@ -24,17 +34,21 @@ impl App {
         self.cmd(json!(["set_property", "loop-file", one]));
         self.set_note(note.into());
     }
-    pub(super) fn apply_wave(&mut self) {
-        self.cmd(json!(["af", "add", viz::filter(&self.mpv.viz)]));
+    pub(super) fn apply_wave(&mut self, between_songs: bool) {
         if !self.wave {
             self.bands = [0.0; BANDS];
         }
+        if self.wave == self.viz_on || (!between_songs && self.now().is_some() && !self.paused) {
+            return;
+        }
+        self.cmd(if self.wave { json!(["af", "add", viz::filter(&self.mpv.viz)]) } else { json!(["af", "remove", "@viz"]) });
+        self.viz_on = self.wave;
     }
     pub(super) fn apply_setting(&mut self, key: &str, v: &str) {
         match key {
             "wave" => {
                 self.wave = v == "on";
-                self.apply_wave();
+                self.apply_wave(false);
             }
             "fade" => {
                 self.fade = config::fade_secs(v);
@@ -91,7 +105,7 @@ impl App {
                 if config::value(&self.db, "normalize") == "on" {
                     filters.push_str("lavfi=[dynaudnorm=f=500],");
                 }
-                self.tail = Mpv::tail(&url, self.format, at, self.fade, self.vol, &filters).ok();
+                self.tail = Mpv::tail(&url, self.format, at, self.fade, crate::loudness::to_engine(self.vol as f64), &filters).ok();
             }
             return;
         }
@@ -212,8 +226,9 @@ impl App {
                     }
                     "volume" => {
                         if let Some(v) = v.as_f64() {
-                            self.vol = v.round() as i64;
-                            self.db.set_setting("volume", &self.vol.to_string());
+                            // mpv's number, shown as the loudness it sounds like
+                            self.vol = crate::loudness::from_engine(v).round() as i64;
+                            self.db.set_setting("loudness", &self.vol.to_string());
                             for t in [&mut self.tail, &mut self.fading].into_iter().flatten() {
                                 if t.try_connect() {
                                     t.cmd(json!(["set_property", "volume", v])); // the crossfade's end follows you
@@ -225,6 +240,7 @@ impl App {
                         self.pos = v.as_i64().unwrap_or(-1);
                         self.time = 0;
                         self.dur = 0.0;
+                        self.apply_wave(true); // a new song starts: the time to put the measuring filter in or take it out
                         // after a restart the song was already loaded: it is the one being counted
                         if self.sounding.is_none() && self.play_id.is_some() {
                             self.sounding = self.now().cloned();
@@ -429,6 +445,7 @@ impl App {
         if let Some((id, heard, duration)) = left.counting {
             (self.play_id, self.heard, self.play_dur) = (Some(id), heard, duration);
         }
+        self.viz_on = true; // the player left playing still has its measuring filter, whatever the setting says now
         self.settled = true; // mpv is in the middle of a song it loaded before
         self.cmd(json!(["set_property", "idle", "yes"]));
         self.cmd(json!(["script-message", crate::platform::BACK])); // we read the measurements again

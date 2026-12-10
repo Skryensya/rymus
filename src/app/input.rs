@@ -152,6 +152,9 @@ impl App {
                 return true;
             }
         }
+        if self.listening.is_some() || self.auto.as_ref().is_some_and(|a| a.shown) {
+            return false; // its keys close it
+        }
         if self.help || self.credits.is_some() || self.news.is_some() {
             if matches!(e.kind, M::Down(_)) {
                 self.close_panels();
@@ -384,6 +387,10 @@ impl App {
             }
             return;
         }
+        // the listening panel takes the keys while it is open, space too: music would get into the microphone
+        if !ctrl && (self.listening_key(k.code) || self.auto_key(k.code)) {
+            return;
+        }
         // Space only plays and pauses, wherever you are (except while typing); Shift+Space is Enter.
         let mut code = k.code;
         // (and in the command palette, where it separates words)
@@ -509,9 +516,7 @@ impl App {
     fn toggle_wave(&mut self) {
         self.wave = !self.wave;
         self.db.set_setting("wave", if self.wave { "on" } else { "off" });
-        if !self.wave {
-            self.bands = [0.0; BANDS]; // nothing is drawn; the filter keeps measuring unseen
-        }
+        self.apply_wave(false); // the measuring filter goes with it, at the next song if one is playing
         if self.tab == Tab::Config {
             self.settings = config::rows(&self.db);
         }
@@ -561,10 +566,11 @@ impl App {
         match ch {
             Some('Q') => return self.quit_keeping_music(),
             Some('r') => return self.cycle_repeat(),
-            Some('E') => return self.open_eq(),
+            Some('A') => return self.open_eq(),
             Some('W') => return self.toggle_wave(), // w alone steps through the styles
             Some('B') => return self.open_downloads(),
             Some('D') => return self.open_discover(),
+            Some('E') => return self.toggle_auto_like(),
             Some('V') => {
                 self.trip_on = !(self.full && self.trip_on);
                 self.full = self.trip_on;
@@ -684,6 +690,7 @@ impl App {
             }
             K::Char('q') => self.quit = true,
             K::Char('z') => self.sleep_menu(),
+            K::Char('e') => self.listen(),
             K::Char('b') => self.download_here(),
             K::Char('f') => self.start_filter(),
             K::Char(':') => self.open_palette(),
@@ -696,8 +703,8 @@ impl App {
                 let it = if self.full || self.lyrics { None } else { self.cur().filter(|t| matches!(t.kind, Kind::Track | Kind::Album)).cloned() };
                 self.show_credits(it);
             }
-            K::Char('+' | '=') => self.cmd(json!(["add", "volume", 5])),
-            K::Char('-') => self.cmd(json!(["add", "volume", -5])),
+            K::Char('+' | '=') => self.step_volume(true),
+            K::Char('-') => self.step_volume(false),
             _ => {}
         }
     }

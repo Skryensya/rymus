@@ -15,8 +15,7 @@ Type "rumours fleetwood mac"
 Sleep 500ms
 Enter
 Sleep 2.5s
-# the Albums tab: the album is the first one
-Right
+# the album is the first result
 Sleep 1.5s
 Enter
 Sleep 4s

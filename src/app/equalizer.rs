@@ -105,7 +105,7 @@ impl App {
                     K::Enter if sel == last => self.start_naming(Naming::EqPreset, String::new()),
                     K::Enter | K::Right | K::Char('l') if sel < last => self.eq.band = Some(0),
                     K::Char('0') => self.eq_move(0, last), // back to Flat, the default
-                    K::Esc | K::Backspace | K::Char('q' | 'E') => self.close_eq(),
+                    K::Esc | K::Backspace | K::Char('q' | 'A') => self.close_eq(),
                     _ => {}
                 },
             },

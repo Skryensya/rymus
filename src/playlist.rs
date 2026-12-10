@@ -176,7 +176,7 @@ pub(crate) fn plain(s: &str) -> String {
 }
 
 // The search result that is the wanted song, if any: same artist and same title. Better nothing than another song.
-fn best(wanted_title: &str, artists: &[String], found: Vec<Item>) -> Option<Item> {
+pub fn best(wanted_title: &str, artists: &[String], found: Vec<Item>) -> Option<Item> {
     let title = plain(wanted_title);
     let artists: Vec<String> = artists.iter().map(|a| plain(a)).collect();
     let score = |t: &Item| {
