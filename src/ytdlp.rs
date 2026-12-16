@@ -1,8 +1,10 @@
 // yt-dlp, which finds the audio of a song: asking it for the address, telling why it could not in plain words, and
 // noticing when it is out of date (YouTube changes every few weeks and an old yt-dlp stops finding songs).
 use crate::i18n::tr;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 
 // Older than this, songs start failing: the note says how to update.
 pub const STALE_DAYS: i64 = 30;
@@ -12,6 +14,7 @@ pub fn resolve(url: &str, format: &str) -> Result<String, String> {
     if cfg!(test) {
         // no network in tests: a song whose id starts with "bad" has no audio
         return match url.rsplit('=').next() {
+            Some(id) if id.starts_with("bot") => Err(reason("ERROR: [youtube] bot: Sign in to confirm you’re not a bot.")),
             Some(id) if id.starts_with("bad") => Err(reason("ERROR: [youtube] bad: Video unavailable")),
             Some(id) => Ok(format!("https://stream.test/{id}")),
             None => Err(reason("")),
@@ -24,8 +27,42 @@ pub fn resolve(url: &str, format: &str) -> Result<String, String> {
         .map_err(|e| tr!("yt-dlp could not start: {e}", e = e))?;
     let stdout = String::from_utf8_lossy(&out.stdout);
     match stdout.lines().map(str::trim).find(|l| l.starts_with("http")) {
-        Some(found) if out.status.success() => Ok(found.to_string()),
-        _ => Err(reason(&String::from_utf8_lossy(&out.stderr))),
+        Some(found) if out.status.success() => {
+            remember(url, format, found);
+            Ok(found.to_string())
+        }
+        _ => {
+            let said = String::from_utf8_lossy(&out.stderr);
+            crate::log::error("yt-dlp", &format!("{url} {said}"));
+            Err(reason(&said))
+        }
+    }
+}
+
+// Addresses found, by song and format, until they expire: playing a song again does not ask for it again.
+static FOUND: Mutex<Option<HashMap<(String, String), (String, i64)>>> = Mutex::new(None);
+
+// When an address stops working (seconds since 1970), which it says itself; half an hour before, so a song has time to
+// wait in the queue and play.
+fn expires(address: &str) -> Option<i64> {
+    let at = address.split(['?', '&', '/']).skip_while(|p| *p != "expire" && !p.starts_with("expire=")).find_map(|p| p.trim_start_matches("expire=").parse::<i64>().ok())?;
+    Some(at - 1800)
+}
+fn remember(url: &str, format: &str, address: &str) {
+    if let Some(until) = expires(address) {
+        FOUND.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert((url.into(), format.into()), (address.into(), until));
+    }
+}
+pub fn known(url: &str, format: &str) -> Option<String> {
+    let now = crate::db::now_ms() / 1000;
+    let mut found = FOUND.lock().unwrap_or_else(|e| e.into_inner());
+    let found = found.as_mut()?;
+    found.retain(|_, (_, until)| *until > now);
+    found.get(&(url.to_string(), format.to_string())).map(|f| f.0.clone())
+}
+pub fn forget(url: &str) {
+    if let Some(found) = FOUND.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        found.retain(|(u, _), _| u != url);
     }
 }
 
@@ -36,7 +73,7 @@ pub fn reason(stderr: &str) -> String {
     let known = [
         (&["your country", "in your region"][..], tr!("not available in your country")),
         (&["confirm your age", "age-restricted", "inappropriate for some users"], tr!("age restricted: YouTube asks to sign in")),
-        (&["not a bot"], tr!("YouTube is asking to confirm this is not a bot; try again in a while")),
+        (&["not a bot", "too many requests"], refusal()),
         (&["private video"], tr!("it is a private video")),
         (&["members-only", "join this channel"], tr!("only for the channel's members")),
         (&["premium"], tr!("only with YouTube Premium")),
@@ -48,6 +85,15 @@ pub fn reason(stderr: &str) -> String {
         // "ERROR: [youtube] abc123: what happened" → what happened
         None => line.splitn(3, ": ").last().unwrap_or(line).trim().chars().take(120).collect(),
     }
+}
+
+// YouTube is refusing this connection, not this song: the next ones would fail too, and asking for them keeps it
+// refusing for longer.
+pub fn refused(why: &str) -> bool {
+    why == refusal()
+}
+pub fn refusal() -> &'static str {
+    tr!("YouTube is asking to confirm this is not a bot; try again in a while")
 }
 
 // yt-dlp's version ("2026.11.23") and where it is, if it runs at all.
@@ -96,6 +142,19 @@ pub fn upgrade_command(path: &std::path::Path) -> &'static str {
 mod tests {
     use super::*;
 
+    #[test]
+    fn an_address_is_used_again_until_it_expires() {
+        let soon = crate::db::now_ms() / 1000 + 7200;
+        remember("song", "best", &format!("https://h/play?a=1&expire={soon}&b=2"));
+        assert!(known("song", "best").is_some_and(|u| u.starts_with("https://h/play")));
+        assert_eq!(known("song", "worst"), None);
+        forget("song");
+        assert_eq!(known("song", "best"), None);
+        remember("old", "best", "https://h/play?expire=1000");
+        assert_eq!(known("old", "best"), None);
+        assert_eq!(expires("https://h/manifest/expire/5000/x"), Some(3200));
+        assert_eq!(expires("https://h/play"), None);
+    }
     #[test]
     fn errors_said_plainly() {
         assert_eq!(reason("WARNING: x\nERROR: [youtube] abc: Video unavailable. This video is not available"), "it is no longer on YouTube");

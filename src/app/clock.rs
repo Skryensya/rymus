@@ -19,6 +19,10 @@ impl App {
             need = true;
         }
         need |= self.theme.step();
+        self.refused_tick();
+        if self.ahead && now >= self.ahead_at {
+            self.preload();
+        }
         need |= self.sleep_tick();
         need |= self.auto_tick();
         need |= self.auto_redraw();

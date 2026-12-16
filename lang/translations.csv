@@ -800,3 +800,12 @@ Listening again in {s} s,Vuelvo a escuchar en {s} s
 Last song heard,Última canción reconocida
 No song recognised yet,Aún no reconozco ninguna canción
 {n} liked · playlist {name},{n} con me gusta · playlist {name}
+"where the log of errors is, and its last lines",dónde está el log de errores y sus últimas líneas
+"what went wrong, one line each (the one before: errors.log.1)","lo que falló, una línea cada vez (el anterior: errors.log.1)"
+~/.rymus/errors.log,
+YouTube takes rymus for a bot and plays nothing for now · it will be asked again at {time},YouTube cree que rymus es un bot y por ahora no da canciones · le preguntaré de nuevo a las {time}
+YouTube is not answering,YouTube no está respondiendo
+Play your downloaded songs ({n}),Reproducir tus canciones descargadas ({n})
+Wait: it will be asked again at {time},Esperar: le preguntaré de nuevo a las {time}
+YouTube answers again,YouTube volvió a responder
+YouTube answers again · Space plays {title},YouTube volvió a responder · espacio reproduce {title}

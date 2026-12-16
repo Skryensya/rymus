@@ -2,7 +2,9 @@
 use crate::i18n::tr;
 use crate::item::{clean, Item, Kind};
 use serde_json::{json, Value};
-use std::time::Duration;
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 #[cfg_attr(test, allow(dead_code))] // tests answer from made up data
 const API: &str = "https://music.youtube.com/youtubei/v1/";
@@ -18,7 +20,14 @@ pub fn agent() -> ureq::Agent {
 pub struct Yt {
     #[cfg_attr(test, allow(dead_code))]
     agent: ureq::Agent,
+    #[cfg_attr(test, allow(dead_code))]
+    kept: Arc<Mutex<VecDeque<(String, Instant, String)>>>, // the last answers: going back to a page does not ask again
 }
+// How long an answer is good for, and how many are kept (some are a megabyte).
+#[cfg_attr(test, allow(dead_code))]
+const FRESH: Duration = Duration::from_secs(600);
+#[cfg_attr(test, allow(dead_code))]
+const KEPT: usize = 24;
 
 // Every value stored under `key`, at any depth, in document order.
 fn find<'a>(v: &'a Value, key: &str, out: &mut Vec<&'a Value>) {
@@ -454,7 +463,7 @@ fn panel(v: &Value, with_videos: bool) -> Vec<Item> {
 
 impl Yt {
     pub fn new() -> Yt {
-        Yt { agent: agent() }
+        Yt { agent: agent(), kept: Default::default() }
     }
 
     #[cfg(test)]
@@ -463,15 +472,35 @@ impl Yt {
     }
     #[cfg(not(test))]
     fn call(&self, endpoint: &str, mut body: Value) -> Result<Value, String> {
+        let key = format!("{endpoint} {body}");
+        let kept = || self.kept.lock().unwrap_or_else(|e| e.into_inner());
+        let known = kept().iter().find(|(k, at, _)| *k == key && at.elapsed() < FRESH).map(|k| k.2.clone());
+        if let Some(text) = known {
+            return serde_json::from_str(&text).map_err(|e| e.to_string());
+        }
         body["context"] = json!({"client": {"clientName": "WEB_REMIX", "clientVersion": "1.20250101.01.00", "hl": "en", "gl": "US"}});
-        self.agent
+        let text = self.agent
             .post(&format!("{API}{endpoint}?prettyPrint=false"))
             .set("User-Agent", "Mozilla/5.0")
             .set("Origin", "https://music.youtube.com")
             .send_json(body)
-            .map_err(|e| e.to_string())?
-            .into_json()
-            .map_err(|e| e.to_string())
+            .map_err(|e| {
+                crate::log::error("youtube", &format!("{endpoint}: {e}"));
+                match e {
+                    ureq::Error::Status(429, _) => crate::ytdlp::refusal().into(),
+                    e => e.to_string(),
+                }
+            })?
+            .into_string()
+            .map_err(|e| e.to_string())?;
+        let answer = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        let mut kept = kept();
+        kept.retain(|k| k.0 != key);
+        kept.push_back((key, Instant::now(), text));
+        if kept.len() > KEPT {
+            kept.pop_front();
+        }
+        Ok(answer)
     }
     fn search(&self, query: &str, params: &str) -> Result<Value, String> {
         self.call("search", json!({"query": query, "params": params}))

@@ -14,6 +14,8 @@ mod item; //     one row of any list (a song, an album, a header…)
 // Talking to the outside
 mod loudness; //  the volume as heard: percent of loudness, not mpv's own number
 mod mpv; //      the player, driven over its IPC socket
+mod log; //      what went wrong, kept in a file
+mod pace; //     requests to YouTube take turns
 mod ytdlp; //    yt-dlp: the audio of a song, why it failed, and whether it is out of date
 mod yt; //       YouTube Music without an account
 mod listen; //   which song is playing around you: microphone, recogniser, catalogue (its own layers)
@@ -212,6 +214,11 @@ fn run() -> Result<(), String> {
             language();
             return manual::man();
         }
+        Some("log") => {
+            let file = log::path(&db::default_path());
+            let _ = std::io::stdout().write_all(format!("{}\n{}", file.display(), log::last(&file, 100)).as_bytes());
+            return Ok(());
+        }
         Some("-V" | "--version") => {
             println!("rymus {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
@@ -224,6 +231,8 @@ fn run() -> Result<(), String> {
     platform::watch_for_quit();
     let path = db::default_path();
     language();
+    log::start(log::path(&path));
+    log::info("rymus", concat!("started, ", env!("CARGO_PKG_VERSION")));
     let database = db::Db::open(&path).map_err(|e| tr!("cannot open {a}: {e}", a = path.display(), e = e))?;
     trace("db open");
     // what you last set, in percent of loudness; before that was kept, mpv's own number under "volume": the same sound
@@ -410,6 +419,7 @@ fn run() -> Result<(), String> {
 
 fn main() {
     if let Err(e) = run() {
+        log::error("rymus", &e);
         eprintln!("{e}");
         std::process::exit(1);
     }

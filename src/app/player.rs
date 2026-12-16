@@ -2,6 +2,10 @@
 use crate::i18n::tr;
 use super::*;
 
+// How many upcoming songs get their address ahead of time, and how long after a song starts (and between two of them).
+const AHEAD: usize = 2;
+const AHEAD_GAP: Duration = Duration::from_secs(5);
+
 impl App {
     // + and -: five percent of loudness louder or quieter (loudness.rs). What is shown moves at once, so keys pressed
     // faster than mpv answers still add up.
@@ -269,6 +273,7 @@ impl App {
             }
             "file-loaded" => {
                 self.loading = false;
+                self.halted = None;
                 self.tell_now();
                 self.sleep_on_song();
                 self.heard = 0.0;
@@ -281,6 +286,11 @@ impl App {
                 self.sync_eq();
                 self.settled = true;
                 self.apply_swaps();
+                // a song that came from YouTube just now: it is answering
+                if self.refused.is_some() && self.now().is_some_and(|t| self.source(t) == track_url(t) && !self.direct.contains(&t.id)) {
+                    self.answered();
+                }
+                self.ahead_at = Instant::now() + AHEAD_GAP;
                 self.preload();
                 self.keep_going();
                 if self.tab == Tab::Home {
@@ -303,7 +313,10 @@ impl App {
                 if reason == "error" {
                     // once more with yt-dlp of our own, which also says why when it cannot
                     let failed = usize::try_from(self.pos).ok().and_then(|p| self.queue.get(p)).cloned();
+                    self.mpv.log_said();
                     match failed {
+                        // known to be refusing: no second request to hear it again
+                        Some(t) if self.refused.is_some() && !self.downloaded(&t.id) => self.halt(&t),
                         Some(t) if !self.downloaded(&t.id) && self.retried.insert(t.id.clone()) => self.retry(t),
                         Some(t) => self.msg = tr!("Could not play {title}", title = t.title),
                         None => self.msg = tr!("Playback error: {a}", a = e["file_error"].as_str().unwrap_or("unknown")),
@@ -356,7 +369,7 @@ impl App {
     pub(super) fn source(&self, t: &Item) -> String {
         match self.downloads.files.get(&t.id).filter(|f| f.is_file()) {
             Some(file) => file.to_string_lossy().into_owned(),
-            None => track_url(t),
+            None => crate::ytdlp::known(&track_url(t), self.format).unwrap_or_else(|| track_url(t)),
         }
     }
     pub(super) fn play(&mut self, tracks: Vec<Item>) {
@@ -451,23 +464,34 @@ impl App {
         self.cmd(json!(["script-message", crate::platform::BACK])); // we read the measurements again
     }
 
-    // Resolve the stream URL of every upcoming track with yt-dlp (two at a time) and swap it into mpv's playlist, so
+    // Resolve the stream URL of every upcoming track with yt-dlp (one at a time) and swap it into mpv's playlist, so
     // mpv can prefetch it and jumping to a queued track starts in under a second.
     pub(super) fn preload(&mut self) {
         if cfg!(test) {
             return; // tests never run yt-dlp
         }
+        // refused for now, or a song ago: hopping from song to song asks only for the ones you stop at
+        self.ahead = self.refused.is_none() && Instant::now() < self.ahead_at;
+        if self.refused.is_some() || self.ahead {
+            return;
+        }
         let mut i = (self.pos + 1).max(0) as usize;
-        // only the next few: a playlist can hold hundreds of songs, and the addresses expire after some hours
-        let end = self.queue.len().min((self.pos + 1).max(0) as usize + 5);
-        while i < end && self.resolving.len() < 2 {
+        // only the next ones: a playlist can hold hundreds of songs, the addresses expire after some hours, and every
+        // one asked for and not played counts against you at YouTube
+        let end = self.queue.len().min((self.pos + 1).max(0) as usize + AHEAD);
+        while i < end && self.resolving.is_empty() {
             let t = &self.queue[i];
             let waiting = self.swaps.iter().any(|(_, uid, _)| *uid == t.uid);
-            if !self.direct.contains(&t.id) && !self.resolving.contains(&t.id) && !waiting && !self.downloaded(&t.id) {
+            if !self.direct.contains(&t.id) && !self.resolving.contains(&t.id) && !waiting && self.source(t) == track_url(t) {
+                self.ahead_at = Instant::now() + AHEAD_GAP;
                 self.resolving.insert(t.id.clone());
                 let (id, uid, url, tx, format) = (t.id.clone(), t.uid, track_url(t), self.tx.clone(), self.format);
                 std::thread::spawn(move || {
-                    let url = crate::ytdlp::resolve(&url, format).ok(); // a failure is told if it fails again when it plays
+                    let got = crate::ytdlp::resolve(&url, format);
+                    if got.as_ref().is_err_and(|why| crate::ytdlp::refused(why)) {
+                        let _ = tx.send(Msg::Apply(Box::new(|app: &mut App| app.refuse())));
+                    }
+                    let url = got.ok(); // a failure is told if it fails again when it plays
                     let _ = tx.send(Msg::Resolved { id, uid, url });
                 });
             }
@@ -479,6 +503,7 @@ impl App {
     fn retry(&mut self, t: Item) {
         self.set_note(tr!("{title} did not load · trying again…", title = t.title));
         let (tx, url, format) = (self.tx.clone(), track_url(&t), self.format);
+        crate::ytdlp::forget(&url); // the address it had may be what failed
         std::thread::spawn(move || {
             let got = crate::ytdlp::resolve(&url, format);
             let _ = tx.send(Msg::Apply(Box::new(move |app: &mut App| app.retried(t, got))));
@@ -500,6 +525,9 @@ impl App {
             }
             Err(why) => {
                 self.note.clear();
+                if crate::ytdlp::refused(&why) {
+                    return self.halt(&t);
+                }
                 self.msg = tr!("Could not play {title}: {why}", title = t.title, why = why);
             }
         }
@@ -509,6 +537,7 @@ impl App {
         match url.filter(|u| !u.is_empty()) {
             Some(url) if self.safe_to_swap() => self.swap_in(id, uid, url),
             Some(url) => self.swaps.push((id, uid, url)), // mpv is moving: once it has loaded the next song
+            None if self.refused.is_some() => {} // nothing to do with the song
             None => {
                 self.direct.insert(id); // do not retry a failing track forever
             }

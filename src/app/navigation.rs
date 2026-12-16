@@ -145,7 +145,9 @@ impl App {
             Action::Discover => self.open_discover(),
             Action::PlayMix(spec, label) => self.play_mix(spec, label),
             Action::Resume => self.resume(),
+            Action::PlayDownloads => self.play_downloads(),
             Action::Jump(uid) => {
+                self.halted = None;
                 if let Some(i) = self.queue.iter().position(|t| t.uid == uid) {
                     self.cmd(json!(["playlist-play-index", i]));
                 }
@@ -319,7 +321,9 @@ impl App {
         }
     }
     pub(super) fn toggle_pause(&mut self) {
-        if self.now().is_some() {
+        if let Some(uid) = self.halted.take().filter(|uid| self.queue.iter().any(|t| t.uid == *uid)) {
+            self.run(Action::Jump(uid));
+        } else if self.now().is_some() {
             self.cmd(json!(["cycle", "pause"]));
             // shown at once: after a long pause the audio output (Bluetooth headphones above all) takes a second or two
             // to wake, mpv answers only then, and a screen still saying "paused" gets pressed again, pausing it back

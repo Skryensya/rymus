@@ -25,15 +25,9 @@ impl App {
         let completions = prefs.completions(&text);
         let mine = prefs.local_songs(&text);
         self.run_busy(tr!("Searching…").into(), move || {
-            let (pages, extra) = std::thread::scope(|s| {
+            let pages = std::thread::scope(|s| {
                 let (yt, text) = (&yt, &text);
-                let pages = [0, 1, 2].map(|kind| s.spawn(move || yt.page(kind, text, None)));
-                // the artists you listen to or searched that this starts: their own row, if YouTube did not give it
-                let extra: Vec<_> = completions.iter().map(|name| s.spawn(move || yt.page(2, name, None).ok().and_then(|p| p.0.into_iter().find(|a| a.title.to_lowercase() == *name)))).collect();
-                (
-                    pages.map(|t| t.join().unwrap_or_else(|_| Err(tr!("search thread failed").into()))),
-                    extra.into_iter().filter_map(|t| t.join().ok().flatten()).collect::<Vec<Item>>(),
-                )
+                [0, 1, 2].map(|kind| s.spawn(move || yt.page(kind, text, None))).map(|t| t.join().unwrap_or_else(|_| Err(tr!("search thread failed").into())))
             });
             let [songs, albums, artists] = pages;
             let (songs, albums, artists) = (songs?, albums?, artists?);
@@ -42,9 +36,10 @@ impl App {
             // your own songs that answer it, unless YouTube gave the same song too
             let have: HashSet<String> = songs.iter().map(rec::song_key).collect();
             songs.extend(mine.into_iter().filter(|t| !have.contains(&rec::song_key(t))));
-            for a in extra {
-                if !artists.iter().any(|x| x.id == a.id) {
-                    artists.push(a);
+            // the artists you listen to or searched that this starts: their own row, asked for only if YouTube did not give it
+            for name in &completions {
+                if !artists.iter().any(|a| a.title.to_lowercase() == *name) {
+                    artists.extend(yt.page(2, name, None).ok().and_then(|p| p.0.into_iter().find(|a| a.title.to_lowercase() == *name)));
                 }
             }
             let lists = find::tabs(&text, songs, albums.0, artists, &prefs);

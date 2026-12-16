@@ -3,6 +3,7 @@
 use crate::platform::{self, Input, Output};
 use serde_json::Value;
 use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
 use std::process::{Child, Command, Stdio};
 
 // How far ahead of what you hear the audio is decoded and filtered. mpv's default (0.2 s) runs dry when the machine is
@@ -15,6 +16,7 @@ pub struct Mpv {
     writer: Option<Output>,
     reader: Option<Input>, // handed out by connect()
     pending: Vec<u8>,      // commands given before the player was listening, sent once it is
+    told: usize, // how much of what it said is in the log
     pub path: String,
     pub viz: String, // the named pipe the visualizer's filter writes to
 }
@@ -25,7 +27,7 @@ impl Mpv {
         let (path, viz) = platform::player_paths();
         let measurements = platform::make_viz(&viz)?;
         let mut cmd = Command::new("mpv");
-        cmd.args(["--idle=yes", "--no-video", "--no-terminal", "--ytdl-format=bestaudio/best"])
+        cmd.args(["--idle=yes", "--no-video", "--ytdl-format=bestaudio/best"])
             .arg(format!("--input-ipc-server={path}"))
             // open the next entry early and buffer its first seconds
             .args(["--prefetch-playlist=yes", "--demuxer-readahead-secs=30"])
@@ -34,12 +36,14 @@ impl Mpv {
         if let Ok(extra) = std::env::var("YM_MPV_ARGS") {
             cmd.args(extra.split_whitespace()); // e.g. YM_MPV_ARGS=--ao=null for silent runs
         }
-        // its errors (only those) go to a file, to say why when it does not come up
-        cmd.arg(format!("--log-file={}", path.replace(".sock", ".err"))).arg("--msg-level=all=error");
-        cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        // its errors (only those: --log-file writes everything, tens of megabytes of it) go to a file, to say why when it
+        // does not come up and to keep them in rymus's log
+        let said = std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(path.replace(".sock", ".err"));
+        let said = said.and_then(|f| Ok((Stdio::from(f.try_clone()?), Stdio::from(f)))).unwrap_or_else(|_| (Stdio::null(), Stdio::null()));
+        cmd.args(["--no-input-terminal", "--msg-level=all=error"]).stdin(Stdio::null()).stdout(said.0).stderr(said.1);
         platform::detached(&mut cmd);
         let child = cmd.spawn()?;
-        Ok((Mpv { child: Some(child), writer: None, reader: None, path, viz, pending: vec![] }, measurements))
+        Ok((Mpv { child: Some(child), writer: None, reader: None, path, viz, pending: vec![], told: 0 }, measurements))
     }
 
     // The crossfade's other half: a short-lived mpv that waits, paused on `from`, to play the end of a song fading out
@@ -47,7 +51,7 @@ impl Mpv {
     // it goes when rymus does.
     pub fn tail(url: &str, format: &str, from: f64, secs: f64, volume: f64, filters: &str) -> std::io::Result<Mpv> {
         if cfg!(test) {
-            return Ok(Mpv { child: None, writer: Some(Box::new(std::io::sink())), reader: None, path: String::new(), viz: String::new(), pending: vec![] });
+            return Ok(Mpv { child: None, writer: Some(Box::new(std::io::sink())), reader: None, path: String::new(), viz: String::new(), pending: vec![], told: 0 });
         }
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed); // one waits while the last one still plays
@@ -67,7 +71,7 @@ impl Mpv {
         }
         cmd.arg(url).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         let child = cmd.spawn()?;
-        Ok(Mpv { child: Some(child), writer: None, reader: None, path, viz: String::new(), pending: vec![] })
+        Ok(Mpv { child: Some(child), writer: None, reader: None, path, viz: String::new(), pending: vec![], told: 0 })
     }
 
     // Connects without waiting: false when the player is not listening (yet, or any more).
@@ -88,7 +92,7 @@ impl Mpv {
         }
         let (reader, writer) = platform::connect(path).ok()?;
         let measurements = platform::open_viz(viz).ok()?;
-        Some((Mpv { child: None, writer: Some(writer), reader: Some(reader), path: path.into(), viz: viz.into(), pending: vec![] }, measurements))
+        Some((Mpv { child: None, writer: Some(writer), reader: Some(reader), path: path.into(), viz: viz.into(), pending: vec![], told: 0 }, measurements))
     }
 
     // For tests: no mpv at all, the commands are collected in the returned buffer.
@@ -105,7 +109,7 @@ impl Mpv {
             }
         }
         let told = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        (Mpv { child: None, writer: Some(Box::new(Record(told.clone()))), reader: None, path: String::new(), viz: String::new(), pending: vec![] }, told)
+        (Mpv { child: None, writer: Some(Box::new(Record(told.clone()))), reader: None, path: String::new(), viz: String::new(), pending: vec![], told: 0 }, told)
     }
 
     // What mpv says; waits for it to start when it was just spawned.
@@ -147,7 +151,18 @@ impl Mpv {
         Some(if last.is_empty() { status.to_string() } else { format!("{status}: {last}") })
     }
 
+    // What mpv complained about since last asked goes to the log.
+    pub fn log_said(&mut self) {
+        let said = std::fs::read(self.path.replace(".sock", ".err")).unwrap_or_default();
+        let new = said.get(self.told..).unwrap_or_default();
+        for line in String::from_utf8_lossy(new).lines().filter(|l| !l.trim().is_empty()) {
+            crate::log::error("mpv", line);
+        }
+        self.told = said.len();
+    }
+
     pub fn stop(&mut self) {
+        self.log_said();
         self.cmd(serde_json::json!(["quit"]));
         if let Some(mut child) = self.child.take() {
             let _ = child.kill();

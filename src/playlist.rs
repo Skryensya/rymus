@@ -213,14 +213,21 @@ fn find_all(yt: &Yt, wanted: &[Wanted], progress: &(dyn Fn(usize, usize) + Sync)
     let found: Mutex<Vec<Option<Item>>> = Mutex::new(vec![None; wanted.len()]);
     let failure: Mutex<Option<String>> = Mutex::new(None);
     std::thread::scope(|s| {
-        for _ in 0..6 {
+        for _ in 0..3 {
             s.spawn(|| loop {
                 let i = next.fetch_add(1, Ordering::Relaxed);
                 let Some(w) = wanted.get(i) else { break };
                 let query = format!("{} {}", w.title, w.artists.first().map_or("", String::as_str));
-                match yt.songs(&query).or_else(|_| yt.songs(&query)) {
+                let ask = || {
+                    crate::pace::turn(crate::pace::LOOKUP);
+                    yt.songs(&query)
+                };
+                match ask().or_else(|e| if crate::ytdlp::refused(&e) { Err(e) } else { ask() }) {
                     Ok(rows) => found.lock().unwrap_or_else(|e| e.into_inner())[i] = best(&w.title, &w.artists, rows),
-                    Err(e) => *failure.lock().unwrap_or_else(|e| e.into_inner()) = Some(e),
+                    Err(e) => {
+                        *failure.lock().unwrap_or_else(|e| e.into_inner()) = Some(e);
+                        next.store(wanted.len(), Ordering::Relaxed); // nothing will be kept: no point in asking for the rest
+                    }
                 }
                 progress(done.fetch_add(1, Ordering::Relaxed) + 1, wanted.len());
             });

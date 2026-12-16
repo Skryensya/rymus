@@ -4,10 +4,11 @@ use crate::config::SETTINGS;
 use crate::i18n::t;
 use crate::render::HELP;
 
-const COMMANDS: [(&str, &str); 6] = [
+const COMMANDS: [(&str, &str); 7] = [
     ("rymus", "open the player"),
     ("rymus ctl ACTION", "control the rymus that is playing"),
     ("rymus update", "install the latest rymus in place of this one, if there is a newer one"),
+    ("rymus log", "where the log of errors is, and its last lines"),
     ("rymus man", "read the manual (piped or redirected: write it as a man page)"),
     ("rymus help", "this help; also -h, --help. rymus --version (-V) says which one you run"),
     ("rymus translations", "every text with its translations, as CSV, to add a language"),
@@ -35,10 +36,11 @@ const HOOKS: [(&str, &str); 12] = [
     ("download-failed", "a download did not work"),
     ("download-deleted", "a downloaded file is deleted"),
 ];
-const FILES: [(&str, &str); 3] = [
+const FILES: [(&str, &str); 4] = [
     ("~/.rymus/rymus.db", "likes, playlists, history and settings"),
     ("~/.rymus/hooks/NAME", "your executable for the event NAME"),
     ("~/.rymus/hooks.log", "what the hooks print"),
+    ("~/.rymus/errors.log", "what went wrong, one line each (the one before: errors.log.1)"),
 ];
 const ENVIRONMENT: [(&str, &str); 3] = [
     ("YM_DB", "use another database file"),

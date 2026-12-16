@@ -198,8 +198,8 @@ impl App {
         }
         self.next_download();
     }
-    fn next_download(&mut self) {
-        if self.downloads.current.is_some() {
+    pub(super) fn next_download(&mut self) {
+        if self.downloads.current.is_some() || self.refused.is_some() {
             return;
         }
         let Some(t) = self.downloads.queue.pop_front() else { return };
@@ -207,6 +207,7 @@ impl App {
         let (tx, folder, format) = (self.tx.clone(), self.download_folder(), config::value(&self.db, "dlformat"));
         self.hook("download-started", &t, json!({"folder": folder.to_string_lossy(), "format": format, "waiting": self.downloads.queue.len()}));
         std::thread::spawn(move || {
+            crate::pace::turn(crate::pace::DOWNLOAD);
             let got = fetch(&t, &folder, format);
             // what goes with the song: its lyrics and its cover, both beside it
             let extras = got.as_ref().ok().map(|file| {
@@ -231,6 +232,14 @@ impl App {
                     }
                     Err(e) => {
                         app.hook("download-failed", &t, json!({"error": e}));
+                        let why = crate::ytdlp::reason(&e);
+                        if crate::ytdlp::refused(&why) {
+                            // the rest would be refused too: they go on when YouTube answers
+                            app.msg = tr!("Could not download {a}: {e}", a = t.title, e = why);
+                            app.downloads.queue.push_front(t);
+                            app.refuse();
+                            return;
+                        }
                         app.msg = tr!("Could not download {a}: {e}", a = t.title, e = e);
                     }
                 }

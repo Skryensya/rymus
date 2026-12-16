@@ -7,6 +7,13 @@ impl App {
     // True when the screen has to be drawn again.
     pub fn handle(&mut self, m: Msg) -> bool {
         let redraw = self.handle_one(m);
+        // every error shown is kept, whoever showed it
+        if self.msg != self.logged {
+            self.logged = self.msg.clone();
+            if !self.msg.is_empty() {
+                crate::log::error("rymus", &self.msg);
+            }
+        }
         self.refilter(); // the list may have changed under it
         redraw
     }

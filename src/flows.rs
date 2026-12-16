@@ -2705,3 +2705,71 @@ fn a_song_that_does_not_load_is_tried_again_then_says_why() {
     ui.mpv_says(json!({"event": "end-file", "reason": "error", "file_error": "loading failed"}));
     ui.wait("the reason", |ui| ui.app.msg.contains("no longer on YouTube"));
 }
+
+// A queue stopped because YouTube refused its first song ("bot…" is refused in tests).
+fn refused(ui: &mut Ui) {
+    ui.play_a_result();
+    ui.app.queue[0].id = "bot1".into();
+    ui.mpv_says(json!({"event": "end-file", "reason": "error", "file_error": "loading failed"}));
+    ui.wait("the refusal", |ui| ui.app.msg.contains("for a bot"));
+    ui.property("playlist-pos", json!(-1));
+}
+
+#[test]
+fn when_youtube_takes_us_for_a_bot_the_queue_stops_and_space_tries_again() {
+    let mut ui = Ui::new();
+    refused(&mut ui);
+    assert!(ui.told().contains(&json!(["stop", "keep-playlist"])), "it does not run through the queue");
+    assert!(ui.app.queue.len() > 1, "which stays");
+    assert!(ui.app.menu.is_none(), "nothing downloaded, nothing to offer");
+    ui.ch(' ');
+    assert!(ui.told().contains(&json!(["playlist-play-index", 0])), "Space tries it again");
+    // refused again: it stops at once, without a second request and without going on
+    ui.property("playlist-pos", json!(0));
+    ui.mpv_says(json!({"event": "start-file"}));
+    ui.mpv_says(json!({"event": "end-file", "reason": "error", "file_error": "loading failed"}));
+    assert!(ui.app.msg.contains("for a bot"));
+    assert!(ui.told().contains(&json!(["stop", "keep-playlist"])));
+}
+
+#[test]
+fn a_refusal_is_asked_about_less_and_less_until_youtube_answers() {
+    let mut ui = Ui::new();
+    refused(&mut ui);
+    assert_eq!(ui.app.refused_for(), Some(5));
+    for minutes in [10, 20, 40, 80, 160, 240, 240] {
+        ui.app.ask_now();
+        ui.wait("the next wait", move |ui| ui.app.refused_for() == Some(minutes));
+    }
+    // remembered by the next run, which does not start over
+    let saved = ui.app.db.get_setting("youtube_refused").unwrap();
+    assert!(saved.starts_with("6 "), "{saved}");
+    ui.app.queue[0].id = "fine".into();
+    ui.app.ask_now();
+    ui.wait("the answer", |ui| ui.app.refused_for().is_none());
+    assert!(ui.app.note.contains("answers again"), "{}", ui.app.note);
+    assert!(ui.app.msg.is_empty());
+    assert_eq!(ui.app.db.get_setting("youtube_refused").as_deref(), Some(""));
+    ui.told();
+    ui.ch(' ');
+    assert!(ui.told().contains(&json!(["playlist-play-index", 0])));
+}
+
+#[test]
+fn downloads_are_offered_while_youtube_refuses() {
+    let mut ui = Ui::new();
+    let file = ui.dir.join("kept.mp3");
+    std::fs::write(&file, "audio").unwrap();
+    ui.app.db.add_download(&song("kept", "Kept Song"), &file);
+    ui.app.start();
+    refused(&mut ui);
+    assert!(ui.shows("Play your downloaded songs (1)"));
+    ui.told();
+    ui.key(KeyCode::Enter);
+    assert!(ui.told().contains(&json!(["loadfile", file.to_string_lossy(), "replace"])));
+    assert_eq!(ui.queue(), ["Kept Song"]);
+    // playing it says nothing about YouTube
+    ui.property("playlist-pos", json!(0));
+    ui.mpv_says(json!({"event": "file-loaded"}));
+    assert!(ui.app.refused_for().is_some());
+}

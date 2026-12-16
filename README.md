@@ -95,7 +95,15 @@ The first time a new version opens, a small panel shows what changed; `o` opens 
 
 ### When a song does not play
 
-Almost always it is an old `yt-dlp`: YouTube changes every few weeks and yt-dlp follows. rymus checks its date when it opens and, past a month, says so with the command that updates it for the way it was installed (`brew upgrade yt-dlp`, `pipx upgrade yt-dlp`, `pip install -U yt-dlp` or `yt-dlp -U`). A song that does not load is tried once more by itself and plays if it can; otherwise the note says why in words: not available in your country, age restricted, no longer on YouTube, or that yt-dlp needs updating. If a search finds nothing, check the spelling of the artist as YouTube Music writes it: its search does not fix typos.
+Almost always it is an old `yt-dlp`: YouTube changes every few weeks and yt-dlp follows. rymus checks its date when it opens and, past a month, says so with the command that updates it for the way it was installed (`brew upgrade yt-dlp`, `pipx upgrade yt-dlp`, `pip install -U yt-dlp` or `yt-dlp -U`). A song that does not load is tried once more by itself and plays if it can; otherwise the note says why in words: not available in your country, age restricted, no longer on YouTube, or that yt-dlp needs updating.
+
+Sometimes YouTube takes a connection that asked for too much for a bot, and refuses every song for a while. rymus then stops the queue where it is and offers to play your downloads. It asks YouTube again by itself, one request each time, after 5 minutes, then 10, 20, 40 and up to 4 hours, and tells you when it answers; `Space` tries the song at any moment. Downloads that were waiting go on then. Another network (your phone's) may work meanwhile.
+
+To avoid it, rymus asks for little: only the next two songs of the queue are looked up ahead of time, addresses and pages already seen are reused, downloads start at least 15 seconds apart, and imported playlists are looked up at two songs per second.
+
+Errors are kept in `~/.rymus/errors.log`, with mpv's and yt-dlp's own words; `rymus log` shows the last ones. It stays on your machine, and says which songs failed: look at it before sharing it.
+
+If a search finds nothing, check the spelling of the artist as YouTube Music writes it: its search does not fix typos.
 
 ## A quick tour
 

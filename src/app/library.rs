@@ -53,13 +53,14 @@ impl App {
     pub(super) fn check_releases(&mut self, force: bool) {
         let last: i64 = self.db.get_setting("follows_checked").and_then(|v| v.parse().ok()).unwrap_or(0);
         let follows = self.db.follows();
-        if follows.is_empty() || (!force && now_ms() - last < CHECK_EVERY) {
+        if follows.is_empty() || self.refused.is_some() || (!force && now_ms() - last < CHECK_EVERY) {
             return;
         }
         self.db.set_setting("follows_checked", &now_ms().to_string());
         let (yt, tx) = (self.yt.clone(), self.tx.clone());
         std::thread::spawn(move || {
             for (artist, known, fresh) in follows {
+                crate::pace::turn(crate::pace::LOOKUP);
                 // one that cannot be read is tried again next time
                 let Ok(page) = yt.artist(&artist.id, &artist.title) else { continue };
                 let had: HashSet<&str> = known.as_array().into_iter().flatten().filter_map(Value::as_str).collect();
